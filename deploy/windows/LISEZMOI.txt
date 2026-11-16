@@ -1,0 +1,52 @@
+GESTION STOCK RELAIS - Pack Windows (reseau local, sans Internet)
+=================================================================
+
+Ce dossier contient tout le necessaire : l'application, PHP et la base de
+donnees MariaDB. Rien n'est telecharge, rien n'est installe ailleurs sur le PC.
+Seul CE PC (le "serveur") a besoin de ce dossier : les collegues utilisent
+simplement leur navigateur web (Edge, Chrome, Firefox).
+
+
+1. INSTALLATION (une seule fois)
+--------------------------------
+  - Copier le dossier GestionStock a un endroit fixe, par exemple C:\GestionStock
+    (eviter le Bureau ou Telechargements).
+  - Clic droit sur INSTALLER.bat > "Executer en tant qu'administrateur".
+  - Attendre le message "Installation terminee".
+
+
+2. UTILISATION
+--------------
+  - Demarrer : double-clic sur DEMARRER.bat
+    Le navigateur s'ouvre et la fenetre noire affiche l'adresse a donner aux
+    collegues, par exemple http://192.168.1.20:8000
+  - Laisser la fenetre noire ouverte tant que l'application doit fonctionner.
+  - Arreter : double-clic sur ARRETER.bat (ou fermer la fenetre noire).
+
+
+3. COMPTES DE DEMONSTRATION (mot de passe : password)
+-----------------------------------------------------
+  admin@gestion-stock.local          administrateur
+  gestionnaire@gestion-stock.local   gestionnaire de stock
+  technicien@gestion-stock.local     technicien
+  consultation@gestion-stock.local   consultation
+  auditeur@gestion-stock.local       auditeur
+
+
+4. SAUVEGARDES
+--------------
+  - Automatique chaque nuit a 2h (si l'application est demarree a ce moment).
+  - Manuelle : menu Sauvegardes de l'application (compte administrateur).
+  - Fichiers : app\storage\app\private\sauvegardes\
+    Pensez a les copier regulierement sur un autre support (cle USB, NAS).
+
+
+5. EN CAS DE PROBLEME
+---------------------
+  - Les autres postes n'accedent pas a l'application :
+    * verifier que DEMARRER.bat tourne bien sur le serveur ;
+    * dans Parametres Windows > Reseau, le reseau doit etre de type "Prive"
+      (le pare-feu n'autorise l'acces que sur un reseau prive ou d'entreprise).
+  - Journaux d'erreurs : app\storage\logs\  et  installation.log
+  - Ne jamais supprimer les dossiers "data" (la base de donnees) et "config"
+    (les mots de passe).

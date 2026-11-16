@@ -41,7 +41,33 @@ L'application est servie sur http://localhost:8000.
 
 **Penser a changer ou desactiver ces comptes avant toute mise en production.**
 
+## Installation sur un PC Windows (reseau local, hors-ligne)
+
+Cible actuelle : l'application tourne sur un PC Windows de l'entreprise et n'est accessible que depuis le reseau local, sans Internet. On livre un **pack portable** : un dossier contenant PHP 8.4, MariaDB 11.4, l'application deja prete (`vendor/`, `public/build/`) et trois scripts. Seul le PC serveur a besoin du pack ; les autres postes utilisent leur navigateur.
+
+### Construire le pack (sur Linux, avec Internet)
+
+```bash
+deploy/windows/construire-pack.sh
+# -> dist/GestionStock-AAAA-MM-JJ.zip (~130 Mo)
+```
+
+Le script copie les sources (fichiers suivis par git + non ignores), compile les assets, installe les dependances `--no-dev` dans le conteneur Docker, puis telecharge PHP (windows.php.net), MariaDB (archive.mariadb.org) et le runtime Visual C++ en verifiant leurs sommes SHA-256. Les telechargements sont gardes en cache dans `dist/cache/`.
+
+### Installer et lancer (sur le PC Windows, sans Internet)
+
+1. Dezipper dans un dossier fixe, ex. `C:\GestionStock`.
+2. Clic droit sur `INSTALLER.bat` > *Executer en tant qu'administrateur* (une seule fois) : runtime Visual C++, base MariaDB (port 3307, accessible uniquement depuis le PC lui-meme), mots de passe generes aleatoirement, migrations + comptes de demo, regle de pare-feu pour le port 8000 (reseaux prives/domaine uniquement).
+3. `DEMARRER.bat` : lance MariaDB, le planificateur (sauvegarde de 2h) et le serveur web, puis affiche l'adresse a donner aux collegues (`http://<IP du PC>:8000`).
+4. `ARRETER.bat` : arret propre.
+
+Les fichiers sources du pack sont dans `deploy/windows/` (`LISEZMOI.txt` = mode d'emploi pour l'utilisateur final).
+
+**Limite connue** : `php artisan serve` ne traite qu'une requete a la fois sous Windows. Suffisant pour une demo / quelques utilisateurs ; pour un vrai serveur, prevoir un serveur web (Caddy ou Apache) et des services Windows.
+
 ## Deploiement sur Plesk (sans acces SSH)
+
+> N'est plus la cible prioritaire (voir la section Windows ci-dessus), conserve pour reference.
 
 Le depot GitHub est connecte directement a Plesk via l'extension **Laravel Toolkit** et l'onglet **Git** du domaine ; aucun acces SSH n'est necessaire.
 

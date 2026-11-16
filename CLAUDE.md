@@ -62,4 +62,6 @@ Demo accounts (password `password` for all): `admin@gestion-stock.local` (admini
 
 ## Deployment
 
-Target is Plesk (Laravel Toolkit extension) deploying via Git from GitHub, with **no SSH access** — see the "Deploiement sur Plesk" section of `README.md` for the exact deploy-action commands and required PHP version (8.4).
+**Current target: a Windows PC on the company LAN, strictly offline.** The app is shipped as a portable pack (PHP + MariaDB + app + `.bat` scripts) built on Linux by `deploy/windows/construire-pack.sh` into `dist/` (git-ignored). Nothing in the app may load resources from the Internet at runtime (no CDN fonts/scripts — bundle them through Vite). The `.bat` files must stay ASCII (no accents) with CRLF line endings (enforced by `.gitattributes` and the build script). See the "Installation sur un PC Windows" section of `README.md`.
+
+Former target (kept for reference, no longer the priority): Plesk (Laravel Toolkit extension) deploying via Git from GitHub, with **no SSH access** — see the "Deploiement sur Plesk" section of `README.md` for the exact deploy-action commands and required PHP version (8.4).
