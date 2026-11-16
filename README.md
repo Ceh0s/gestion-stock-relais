@@ -63,6 +63,8 @@ Le script copie les sources (fichiers suivis par git + non ignores), compile les
 
 Les fichiers sources du pack sont dans `deploy/windows/` (`LISEZMOI.txt` = mode d'emploi pour l'utilisateur final).
 
+Ce pack sert a la demonstration. Le plan de mise en production (VM dediee sur le serveur Hyper-V de la baie) est decrit dans `deploy/PASSAGE-EN-PRODUCTION.md`.
+
 **Limite connue** : `php artisan serve` ne traite qu'une requete a la fois sous Windows. Suffisant pour une demo / quelques utilisateurs ; pour un vrai serveur, prevoir un serveur web (Caddy ou Apache) et des services Windows.
 
 ## Deploiement sur Plesk (sans acces SSH)
