@@ -62,6 +62,8 @@ Demo accounts (password `password` for all): `admin@gestion-stock.local` (admini
 
 ## Deployment
 
-**Current target: a Windows PC on the company LAN, strictly offline.** The app is shipped as a portable pack (PHP + MariaDB + app + `.bat` scripts) built on Linux by `deploy/windows/construire-pack.sh` into `dist/` (git-ignored). Nothing in the app may load resources from the Internet at runtime (no CDN fonts/scripts — bundle them through Vite). The `.bat` files must stay ASCII (no accents) with CRLF line endings (enforced by `.gitattributes` and the build script). See the "Installation sur un PC Windows" section of `README.md`.
+**Production target: a dedicated VM on the company's Hyper-V server (Dell R450 in the network rack), reachable only from the LAN, strictly offline.** The VM OS is not chosen yet (Linux recommended: Nginx + PHP-FPM 8.4 + MariaDB); the full plan and open questions for the IT team are in `deploy/PASSAGE-EN-PRODUCTION.md`. Nothing in the app may load resources from the Internet at runtime (no CDN fonts/scripts — bundle them through Vite).
 
-Former target (kept for reference, no longer the priority): Plesk (Laravel Toolkit extension) deploying via Git from GitHub, with **no SSH access** — see the "Deploiement sur Plesk" section of `README.md` for the exact deploy-action commands and required PHP version (8.4).
+**Test/demo environment: a Windows PC on the LAN**, running a portable pack (PHP + MariaDB + app + `.bat` scripts) built on Linux by `deploy/windows/construire-pack.sh` into `dist/` (git-ignored). The `.bat` files must stay ASCII (no accents) with CRLF line endings (enforced by `.gitattributes` and the build script). See the "Pack de test sur un PC Windows" section of `README.md`.
+
+Former target (kept for reference only): Plesk (Laravel Toolkit extension) deploying via Git from GitHub, with **no SSH access** — see the "Deploiement sur Plesk" section of `README.md` for the exact deploy-action commands and required PHP version (8.4).

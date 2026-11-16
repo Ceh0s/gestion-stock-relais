@@ -41,9 +41,11 @@ L'application est servie sur http://localhost:8000.
 
 **Penser a changer ou desactiver ces comptes avant toute mise en production.**
 
-## Installation sur un PC Windows (reseau local, hors-ligne)
+## Pack de test sur un PC Windows (reseau local, hors-ligne)
 
-Cible actuelle : l'application tourne sur un PC Windows de l'entreprise et n'est accessible que depuis le reseau local, sans Internet. On livre un **pack portable** : un dossier contenant PHP 8.4, MariaDB 11.4, l'application deja prete (`vendor/`, `public/build/`) et trois scripts. Seul le PC serveur a besoin du pack ; les autres postes utilisent leur navigateur.
+Environnement de test / demonstration : l'application tourne sur un PC Windows de l'entreprise et n'est accessible que depuis le reseau local, sans Internet. La production est prevue sur une VM dediee du serveur Hyper-V de la baie : voir `deploy/PASSAGE-EN-PRODUCTION.md`.
+
+On livre un **pack portable** : un dossier contenant PHP 8.4, MariaDB 11.4, l'application deja prete (`vendor/`, `public/build/`) et trois scripts. Seul le PC serveur a besoin du pack ; les autres postes utilisent leur navigateur.
 
 ### Construire le pack (sur Linux, avec Internet)
 
@@ -63,13 +65,11 @@ Le script copie les sources (fichiers suivis par git + non ignores), compile les
 
 Les fichiers sources du pack sont dans `deploy/windows/` (`LISEZMOI.txt` = mode d'emploi pour l'utilisateur final).
 
-Ce pack sert a la demonstration. Le plan de mise en production (VM dediee sur le serveur Hyper-V de la baie) est decrit dans `deploy/PASSAGE-EN-PRODUCTION.md`.
-
 **Limite connue** : `php artisan serve` ne traite qu'une requete a la fois sous Windows. Suffisant pour une demo / quelques utilisateurs ; pour un vrai serveur, prevoir un serveur web (Caddy ou Apache) et des services Windows.
 
 ## Deploiement sur Plesk (sans acces SSH)
 
-> N'est plus la cible prioritaire (voir la section Windows ci-dessus), conserve pour reference.
+> N'est plus la cible (production prevue sur une VM Hyper-V, voir `deploy/PASSAGE-EN-PRODUCTION.md`), conserve pour reference.
 
 Le depot GitHub est connecte directement a Plesk via l'extension **Laravel Toolkit** et l'onglet **Git** du domaine ; aucun acces SSH n'est necessaire.
 
