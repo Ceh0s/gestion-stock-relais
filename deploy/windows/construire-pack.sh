@@ -51,29 +51,11 @@ extraire_zip() {
 }
 
 rm -rf "$PACK"
-mkdir -p "$CACHE" "$PACK/app"
+mkdir -p "$CACHE"
 
-etape "Copie des sources (fichiers suivis par git + non ignores)"
+# Sources, assets compiles et dependances PHP --no-dev (partage avec deploy/vm/).
+"$RACINE/deploy/commun/preparer-app.sh" "$PACK/app"
 cd "$RACINE"
-git ls-files -z --cached --others --exclude-standard \
-    | tar --null --ignore-failed-read -T - -cf - 2>/dev/null \
-    | tar -xf - -C "$PACK/app"
-# Outils de developpement et de deploiement inutiles sur le serveur.
-rm -rf "$PACK/app"/{tests,docker,deploy,.github} \
-       "$PACK/app"/{docker-compose.yml,phpunit.xml,AGENTS.md,CLAUDE.md,.editorconfig,.env.example} \
-       "$PACK/app"/{package.json,package-lock.json,.npmrc,vite.config.js,tailwind.config.js,postcss.config.js}
-
-etape "Build des assets (Vite)"
-npm ci --no-audit --no-fund
-npm run build
-rm -rf "$PACK/app/public/build"
-cp -r "$RACINE/public/build" "$PACK/app/public/build"
-
-etape "Dependances PHP de production (composer, dans le conteneur Docker)"
-docker compose run --rm --no-deps -T -v "$PACK/app:/pack" -w /pack app \
-    composer install --no-dev --optimize-autoloader --no-interaction --no-progress
-# Les fichiers crees par le conteneur appartiennent a root : on les recupere.
-docker run --rm -v "$PACK:/pack" alpine chown -R "$(id -u):$(id -g)" /pack
 
 etape "PHP $PHP_BRANCHE pour Windows"
 read -r PHP_ZIP PHP_SHA < <(curl -fsSL https://downloads.php.net/~windows/releases/releases.json | python3 -c "
