@@ -41,9 +41,22 @@ L'application est servie sur http://localhost:8000.
 
 **Penser a changer ou desactiver ces comptes avant toute mise en production.**
 
+## Installation sur une VM Ubuntu (cible de production)
+
+La production tourne dans une VM Ubuntu Server (22.04, 24.04 ou 26.04 ; 26.04 recommande) sous Hyper-V : d'abord une VM de test sur un PC de l'equipe technique, puis la VM definitive sur le serveur Dell R450 (export / import de la VM de test, ou installation neuve). Contexte, choix et questions ouvertes : `deploy/PASSAGE-EN-PRODUCTION.md`.
+
+```bash
+deploy/vm/construire-archive.sh
+# -> dist/GestionStock-vm-AAAA-MM-JJ.tar.gz (appli + vendor/ + public/build/ + scripts)
+```
+
+Sur la VM, une fois l'archive copiee et extraite : `sudo ./installer.sh` pour la premiere installation (Apache + PHP-FPM + MariaDB ; PHP 8.5 des depots Ubuntu sur 26.04, PHP 8.4 depuis `ppa:ondrej/php` sur 22.04/24.04 ; base avec mot de passe aleatoire, migrations **sans** comptes de demo, un ou plusieurs comptes admin, cron du planificateur, pare-feu ufw ; Internet requis le temps de l'installation), puis `sudo ./mettre-a-jour.sh` pour chaque nouvelle version (maintenance, sauvegarde, code remplace en gardant `.env` et `storage/`, migrations). Mode d'emploi pour l'equipe : [`deploy/vm/LISEZMOI.md`](deploy/vm/LISEZMOI.md).
+
+La partie « sources + assets + dependances `--no-dev` » est commune avec le pack Windows : `deploy/commun/preparer-app.sh`.
+
 ## Pack de test sur un PC Windows (reseau local, hors-ligne)
 
-Environnement de test / demonstration : l'application tourne sur un PC Windows de l'entreprise et n'est accessible que depuis le reseau local, sans Internet. La production est prevue sur une VM dediee du serveur Hyper-V de la baie : voir `deploy/PASSAGE-EN-PRODUCTION.md`.
+Environnement de test / demonstration : l'application tourne sur un PC Windows de l'entreprise et n'est accessible que depuis le reseau local, sans Internet. Pour la production, voir la section precedente.
 
 On livre un **pack portable** : un dossier contenant PHP 8.4, MariaDB 11.4, l'application deja prete (`vendor/`, `public/build/`) et trois scripts. Seul le PC serveur a besoin du pack ; les autres postes utilisent leur navigateur.
 
