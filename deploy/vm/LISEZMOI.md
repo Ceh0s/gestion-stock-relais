@@ -12,6 +12,8 @@ Ce dossier installe et met à jour l'application sur une VM **Ubuntu Server 22.0
 | `env.production`, `gestion-stock.conf`, `php-gestion-stock.ini` | Modèles de configuration utilisés par les scripts |
 | `app/VERSION` | Version du code (copiée avec l'application : `cat /var/www/gestion-stock/VERSION` sur la VM) |
 
+`app/` contient déjà toutes les dépendances de l'application : bibliothèques PHP (`vendor/`) et CSS/JS compilés (`public/build/`). Rien n'est téléchargé pour l'application sur la VM, ni à l'installation, ni pendant son fonctionnement, ni lors des mises à jour.
+
 ### Version de PHP
 
 | Ubuntu | PHP | Provenance |
@@ -40,7 +42,7 @@ cd GestionStock-vm
 
 ## 2. Première installation
 
-La VM doit avoir accès à Internet **le temps de l'installation** (paquets Ubuntu, et PHP 8.4 sur 22.04/24.04).
+La VM doit avoir accès à Internet **le temps de l'installation** : seul `apt` s'en sert, pour installer Apache, PHP et MariaDB (et PHP 8.4 du dépôt `ppa:ondrej/php` sur 22.04/24.04). Si la VM ne doit jamais avoir Internet, installer sur la VM de test puis la déplacer (section 7 A), ou ouvrir l'accès temporairement le temps du script.
 
 ```bash
 sudo ./installer.sh

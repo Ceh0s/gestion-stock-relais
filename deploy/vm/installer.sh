@@ -6,6 +6,7 @@
 #   sudo ./installer.sh
 #
 # Necessite Internet le temps de l'installation (paquets Ubuntu, et sur 22.04/24.04 PHP 8.4 du depot ppa:ondrej/php).
+# Seul apt utilise Internet : l'application et ses dependances (vendor/, public/build/) sont deja dans l'archive.
 # Ne cree AUCUN compte de demonstration : seulement les comptes administrateurs demandes.
 
 set -euo pipefail

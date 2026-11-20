@@ -90,9 +90,13 @@ C'est la suggestion de l'équipe technique. Une VM **Ubuntu Server 22.04.5 LTS**
 - **Adresse IP fixe** pour la VM de production (ou une réservation DHCP), choisie dans le plan d'adressage du prestataire, pour que l'adresse du site ne change jamais.
 - **Nom DNS dans le Domaine**, par exemple `stock.<domaine>.local`. Les collègues tapent un nom plutôt qu'une IP, et si la VM change un jour d'adresse, seul le DNS est à modifier. Ce nom doit aussi être renseigné dans l'application (`APP_URL` dans `.env`) et dans Apache (`ServerName`) : `installer.sh` le demande.
 - **Port 80 (HTTP) ouvert uniquement vers le réseau local.** Le pare-feu de la VM refuse tout le reste. MariaDB n'écoute que sur la VM elle-même (`127.0.0.1`) et n'est jamais joignable depuis le réseau.
-- **Pas d'Internet** : une règle sur le Zyxel USG FLEX bloque toute sortie vers Internet depuis l'IP de la VM. Pour l'installation, deux options :
-  1. ouvrir Internet temporairement le temps d'installer les paquets, puis fermer la règle (le plus simple) ;
-  2. installation entièrement hors-ligne, avec tout le nécessaire préparé à l'avance sur une clé USB ou un partage (plus long à préparer).
+- **Pas d'Internet** : une règle sur le Zyxel USG FLEX bloque toute sortie vers Internet depuis l'IP de la VM. Comment l'application s'installe et tourne malgré tout :
+  - **Dépendances de l'application : aucun téléchargement sur la VM.** Les bibliothèques PHP (Composer, dossier `vendor/`) et les fichiers CSS/JS compilés (npm, dossier `public/build/`) sont récupérés sur le PC de développement, qui a Internet, par `deploy/vm/construire-archive.sh`, puis embarqués dans l'archive `GestionStock-vm-<date>.tar.gz`. La VM ne lance jamais `composer` ni `npm`. Une fois en service, l'application ne charge rien depuis Internet (polices et scripts inclus). Les mises à jour de l'application (`mettre-a-jour.sh`) passent aussi par une archive copiée sur le réseau local, sans Internet.
+  - **Logiciels du système (Apache, PHP, MariaDB) : installés une seule fois par `apt`** dans `installer.sh`. C'est la seule étape qui a besoin d'Internet. Trois possibilités :
+    1. installer sur la VM de test (qui a Internet par le « Default Switch »), puis l'exporter et l'importer sur le R450 : la VM de production n'a alors **jamais** besoin d'Internet (chemin prévu, `deploy/vm/LISEZMOI.md`, section 7 A) ;
+    2. ouvrir Internet temporairement pour l'IP de la VM le temps de lancer `installer.sh` (une dizaine de minutes), puis refermer la règle ;
+    3. installation entièrement hors-ligne, avec les paquets `.deb` préparés à l'avance sur une clé USB ou un partage : pas encore disponible, à préparer seulement si les deux premières options sont impossibles.
+  - Les mises à jour de sécurité d'Ubuntu passent elles aussi par `apt` : voir la section 9.
 - **HTTPS (optionnel)** : en interne, HTTP suffit pour commencer. Si l'équipe le souhaite, on peut ajouter un certificat délivré par l'autorité de certification du Domaine, s'il y en a une.
 
 ## 6. Ce qui tourne en permanence dans la VM
