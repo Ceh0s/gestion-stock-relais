@@ -24,9 +24,13 @@
                     </li>
                 </ul>
 
-                <form method="POST" action="{{ route('sauvegardes.store') }}">
+                {{-- Bouton désactivé dès le clic : un double-clic ne lance pas deux sauvegardes. --}}
+                <form method="POST" action="{{ route('sauvegardes.store') }}" x-data="{ envoi: false }" @submit="envoi = true">
                     @csrf
-                    <x-primary-button>{{ __('Lancer une sauvegarde') }}</x-primary-button>
+                    <x-primary-button x-bind:disabled="envoi" class="disabled:opacity-50 disabled:cursor-wait">
+                        <span x-show="! envoi">{{ __('Lancer une sauvegarde') }}</span>
+                        <span x-show="envoi" x-cloak>{{ __('Sauvegarde en cours…') }}</span>
+                    </x-primary-button>
                 </form>
             </div>
 

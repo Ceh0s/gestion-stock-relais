@@ -81,6 +81,7 @@ Ce que l'installation met en place :
 - la base MariaDB `gestion_stock`, accessible uniquement depuis la VM, avec un mot de passe aléatoire (dans `/var/www/gestion-stock/.env`) ;
 - la base `gestion_stock_test`, utilisée pour vérifier les sauvegardes ;
 - la sauvegarde automatique chaque nuit à 2h (`/etc/cron.d/gestion-stock`) ;
+- une première sauvegarde, faite et restaurée dans `gestion_stock_test` dès la fin de l'installation : si les sauvegardes ne marchent pas sur cette VM, l'installation s'arrête en le disant ;
 - le pare-feu : seuls les ports 80 (site) et 22 (SSH) sont ouverts ;
 - le redémarrage automatique de tous les services avec la VM.
 

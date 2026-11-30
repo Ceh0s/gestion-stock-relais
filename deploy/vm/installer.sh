@@ -225,10 +225,13 @@ for i in "${!ADMIN_EMAILS[@]}"; do
     artisan app:create-admin "${ADMIN_EMAILS[$i]}" --prenom="${ADMIN_PRENOMS[$i]}" --nom="${ADMIN_NOMS[$i]}"
 done
 
+# Premiere sauvegarde tout de suite, et preuve qu'elle se restaure : une sauvegarde
+# impossible sur cette VM se voit maintenant, pas le jour ou on en a besoin.
+etape "Premiere sauvegarde de la base, et test de sa restauration"
+artisan sauvegarde:creer
+artisan sauvegarde:verifier
+
 if [[ -n $REPRISE ]]; then
-    # Nouvelle sauvegarde tout de suite, et preuve qu'elle se restaure.
-    artisan sauvegarde:creer
-    artisan sauvegarde:verifier
     CONNEXION="les comptes et mots de passe d'avant la reinstallation."
 else
     CONNEXION="chaque administrateur avec son email et le mot de

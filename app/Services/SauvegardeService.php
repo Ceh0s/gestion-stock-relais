@@ -7,6 +7,8 @@ use App\Models\Mouvement;
 use App\Models\Sauvegarde;
 use App\Models\User;
 use App\Notifications\SauvegardeEchouee;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -23,6 +25,9 @@ use Throwable;
  */
 class SauvegardeService
 {
+    /** Durée maximale d'un dump (mysqldump, restauration) et donc de l'attente du verrou. */
+    private const DUREE_MAX_SECONDES = 1800;
+
     /**
      * Crée une sauvegarde complète. Ne lève jamais d'exception : un échec est enregistré
      * dans le journal, détaillé dans les logs et signalé aux administrateurs.
@@ -31,10 +36,54 @@ class SauvegardeService
      */
     public function creer(?User $par = null): Sauvegarde
     {
+        // Une seule sauvegarde à la fois (double-clic sur le bouton, manuelle pendant l'automatique) :
+        // sans ce verrou, deux sauvegardes de la même seconde écrivaient dans les mêmes fichiers,
+        // et celle qui échouait pouvait effacer le fichier de l'autre. La suivante attend son tour.
+        $verrou = Cache::lock('sauvegarde:creer', self::DUREE_MAX_SECONDES * 2);
+
+        try {
+            $verrou->block(self::DUREE_MAX_SECONDES);
+        } catch (LockTimeoutException) {
+            $sauvegarde = Sauvegarde::create([
+                'nom_fichier' => $this->nomLibre(),
+                'utilisateur_id' => $par?->id,
+                'statut' => 'echec',
+                'message' => 'Une autre sauvegarde est en cours depuis trop longtemps : celle-ci n\'a pas été lancée.',
+            ]);
+            $this->alerterAdministrateurs($sauvegarde);
+
+            return $sauvegarde;
+        }
+
+        try {
+            return $this->creerSansVerrou($par);
+        } finally {
+            $verrou->release();
+        }
+    }
+
+    /**
+     * Nom de fichier pas encore utilisé. Les secondes évitent qu'une sauvegarde manuelle écrase
+     * l'automatique de la même minute ; un suffixe départage deux sauvegardes de la même seconde.
+     */
+    private function nomLibre(): string
+    {
+        $disque = Storage::disk('local');
+        $base = 'gestion_stock_'.now()->format('Y-m-d_H-i-s');
+        $nom = $base.'.sql.gz';
+
+        for ($n = 2; $disque->exists(config('sauvegarde.dossier').'/'.$nom) || Sauvegarde::where('nom_fichier', $nom)->exists(); $n++) {
+            $nom = $base.'_'.$n.'.sql.gz';
+        }
+
+        return $nom;
+    }
+
+    private function creerSansVerrou(?User $par): Sauvegarde
+    {
         $disque = Storage::disk('local');
         $dossier = config('sauvegarde.dossier');
-        // Les secondes évitent qu'une sauvegarde manuelle écrase l'automatique de la même minute.
-        $nom = 'gestion_stock_'.now()->format('Y-m-d_H-i-s').'.sql.gz';
+        $nom = $this->nomLibre();
         $temporaire = $disque->path($dossier.'/'.$nom.'.tmp.sql');
         $final = $disque->path($dossier.'/'.$nom);
 
@@ -133,7 +182,7 @@ class SauvegardeService
         $flux = fopen('compress.zlib://'.$chemin, 'rb');
         try {
             $resultat = Process::env(['MYSQL_PWD' => (string) $test['password']])
-                ->timeout(1800)
+                ->timeout(self::DUREE_MAX_SECONDES)
                 ->input($flux)
                 ->run([config('sauvegarde.mysql'), ...$this->optionsConnexion($test), $test['database']]);
         } finally {
@@ -168,7 +217,7 @@ class SauvegardeService
         $base = $this->connexionPrincipale();
 
         $resultat = Process::env(['MYSQL_PWD' => (string) $base['password']])
-            ->timeout(1800)
+            ->timeout(self::DUREE_MAX_SECONDES)
             ->run([
                 config('sauvegarde.mysqldump'),
                 ...$this->optionsConnexion($base),

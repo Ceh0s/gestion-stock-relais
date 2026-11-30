@@ -6,11 +6,15 @@ use App\Models\Sauvegarde;
 use App\Models\User;
 use App\Notifications\SauvegardeEchouee;
 use App\Services\SauvegardeService;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
 use Tests\TestCase;
 
 /**
@@ -103,6 +107,47 @@ class SauvegardeTest extends TestCase
                 && ! str_contains(implode(' ', $process->command), 'mot-de-passe-secret')
                 && $process->environment['MYSQL_PWD'] === 'mot-de-passe-secret';
         });
+    }
+
+    /** Bug du double-clic : deux sauvegardes de la même seconde partageaient le même fichier. */
+    public function test_deux_sauvegardes_de_la_meme_seconde_ont_chacune_leur_fichier(): void
+    {
+        $this->mysqldumpReussi();
+        $this->freezeSecond();
+
+        $premiere = app(SauvegardeService::class)->creer($this->admin);
+        $seconde = app(SauvegardeService::class)->creer($this->admin);
+
+        $this->assertTrue($premiere->estReussie());
+        $this->assertTrue($seconde->estReussie());
+        $this->assertNotSame($premiere->nom_fichier, $seconde->nom_fichier);
+        $this->assertStringEndsWith('_2.sql.gz', $seconde->nom_fichier);
+        foreach ([$premiere, $seconde] as $sauvegarde) {
+            Storage::disk('local')->assertExists($sauvegarde->chemin());
+            $this->assertSame($sauvegarde->empreinte, hash_file('sha256', Storage::disk('local')->path($sauvegarde->chemin())));
+        }
+    }
+
+    public function test_une_sauvegarde_bloquee_par_une_autre_est_signalee(): void
+    {
+        $this->mysqldumpReussi();
+        $verrou = Mockery::mock(Lock::class);
+        $verrou->shouldReceive('block')->andThrow(new LockTimeoutException);
+        Cache::shouldReceive('lock')->with('sauvegarde:creer', Mockery::any())->andReturn($verrou);
+
+        $sauvegarde = app(SauvegardeService::class)->creer($this->admin);
+
+        $this->assertSame('echec', $sauvegarde->statut);
+        $this->assertStringContainsString('Une autre sauvegarde est en cours', $sauvegarde->message);
+        Process::assertNothingRan();
+        Notification::assertSentTo($this->admin, SauvegardeEchouee::class);
+    }
+
+    public function test_le_bouton_se_desactive_au_clic(): void
+    {
+        $this->actingAs($this->admin)->get('/sauvegardes')
+            ->assertSee('x-bind:disabled="envoi"', false)
+            ->assertSee('Sauvegarde en cours…');
     }
 
     public function test_un_echec_est_journalise_et_signale_aux_administrateurs(): void
