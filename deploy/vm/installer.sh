@@ -4,9 +4,11 @@
 #
 # Usage, dans le dossier de l'archive extraite, sur la VM :
 #   sudo ./installer.sh
+#   sudo ./installer.sh --restaurer <dossier>   # reprend les donnees mises de cote par desinstaller.sh
 #
-# Necessite Internet le temps de l'installation (paquets Ubuntu, et sur 22.04/24.04 PHP 8.4 du depot ppa:ondrej/php).
-# Seul apt utilise Internet : l'application et ses dependances (vendor/, public/build/) sont deja dans l'archive.
+# Archive "hors-ligne" (dossier paquets/ present) : aucun acces a Internet, tous les paquets viennent de l'archive.
+# Archive legere : necessite Internet pour apt (paquets Ubuntu, et sur 22.04/24.04 PHP 8.4 du depot ppa:ondrej/php).
+# Dans les deux cas, l'application et ses dependances (vendor/, public/build/) sont deja dans l'archive.
 # Ne cree AUCUN compte de demonstration : seulement les comptes administrateurs demandes.
 
 set -euo pipefail
@@ -20,6 +22,14 @@ erreur() { printf '\nERREUR : %s\n' "$*" >&2; exit 1; }
 artisan() { (cd "$DEST" && sudo -u www-data php artisan "$@"); }
 
 trap 'printf "\nERREUR pendant l installation (ligne %s). Detail dans %s\n" "$LINENO" "$JOURNAL" >&2' ERR
+
+# --- Options -----------------------------------------------------------------
+
+REPRISE=
+if [[ $# -gt 0 ]]; then
+    [[ $# -eq 2 && $1 == --restaurer ]] || erreur "usage : sudo ./installer.sh [--restaurer <dossier>]"
+    REPRISE=$(realpath -m "$2")
+fi
 
 # --- Verifications -----------------------------------------------------------
 
@@ -35,15 +45,28 @@ if [[ ${ID:-} != ubuntu || ! ${VERSION_ID:-} =~ ^(22\.04|24\.04|26\.04)$ ]]; the
     [[ $reponse =~ ^[oO]$ ]] || exit 1
 fi
 
-# L'application exige PHP 8.4 ou plus recent.
-# - Ubuntu 26.04 fournit PHP 8.5 dans ses propres depots : rien d'autre a ajouter.
-# - Ubuntu 22.04 / 24.04 fournissent PHP 8.1 / 8.3, trop anciens : PHP 8.4 vient du depot ppa:ondrej/php.
-if [[ ${VERSION_ID:-} == 26.04 ]]; then
-    PHP_VERSION=8.5
-    DEPOT_PHP=
-else
-    PHP_VERSION=8.4
-    DEPOT_PHP=ppa:ondrej/php
+# Remplit PHP_VERSION, DEPOT_PHP et PAQUETS selon la version d'Ubuntu.
+# shellcheck source=deploy/vm/paquets.sh
+. "$SOURCE/paquets.sh"
+definir_paquets "${VERSION_ID:-}"
+
+# Les paquets .deb ne valent que pour une version d'Ubuntu et un type de processeur precis.
+HORS_LIGNE=
+if [[ -d $SOURCE/paquets ]]; then
+    HORS_LIGNE=1
+    [[ -f $SOURCE/paquets/UBUNTU && -f $SOURCE/paquets/Packages ]] || erreur "dossier paquets/ incomplet."
+    read -r paquets_version paquets_arch <"$SOURCE/paquets/UBUNTU"
+    [[ "$paquets_version $paquets_arch" == "${VERSION_ID:-} $(dpkg --print-architecture)" ]] \
+        || erreur "cette archive est faite pour Ubuntu $paquets_version ($paquets_arch), cette VM est en ${PRETTY_NAME:-inconnu} ($(dpkg --print-architecture))."
+fi
+
+# Reprise des donnees : on controle la sauvegarde avant de toucher a quoi que ce soit.
+if [[ -n $REPRISE ]]; then
+    [[ -f $REPRISE/base.sql.gz ]] || erreur "sauvegarde introuvable : $REPRISE/base.sql.gz"
+    gzip -t "$REPRISE/base.sql.gz" || erreur "sauvegarde illisible ou abimee : $REPRISE/base.sql.gz"
+    # mariadb-dump termine toujours par cette ligne : si elle manque, la sauvegarde est tronquee.
+    gunzip -c "$REPRISE/base.sql.gz" | tail -n 1 | grep -q 'Dump completed' \
+        || erreur "sauvegarde incomplete : $REPRISE/base.sql.gz"
 fi
 
 # --- Questions ---------------------------------------------------------------
@@ -57,7 +80,8 @@ NOM_SITE=${NOM_SITE:-$IP_PAR_DEFAUT}
 
 # Comptes administrateurs (au moins un) : email, prenom et nom, dans trois tableaux paralleles.
 ADMIN_EMAILS=() ADMIN_PRENOMS=() ADMIN_NOMS=()
-while :; do
+[[ -z $REPRISE ]] || echo "Reprise des donnees de $REPRISE : les comptes existants reviennent avec."
+while [[ -z $REPRISE ]]; do
     echo
     echo "Compte administrateur numero $(( ${#ADMIN_EMAILS[@]} + 1 )) (son mot de passe sera genere et affiche a la fin)."
     read -rp "Email : " email
@@ -79,21 +103,34 @@ chmod 600 "$JOURNAL"
 
 etape "[1/8] Paquets systeme (Apache, PHP $PHP_VERSION, MariaDB) - quelques minutes"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update >>"$JOURNAL" 2>&1
-if [[ -n $DEPOT_PHP ]]; then
+# Attend la fin d'une eventuelle mise a jour automatique d'Ubuntu au lieu d'echouer.
+APT=(apt-get -o DPkg::Lock::Timeout=300)
+if [[ -n $HORS_LIGNE ]]; then
+    echo "    (hors-ligne : paquets de l'archive, sans Internet)"
+    # apt ne voit que le dossier paquets/ : ni les depots configures sur la VM, ni leurs listes ne sont utilises ou modifies.
+    APT_TMP=$(mktemp -d)
+    trap 'rm -rf "$APT_TMP"' EXIT
+    mkdir -p "$APT_TMP/listes/partial"
+    ln -s "$SOURCE/paquets" "$APT_TMP/depot"   # chemin sans espace, quel que soit le dossier de l'archive
+    # trusted=yes : les signatures ont ete verifiees a la construction de l'archive, les empreintes le sont ici.
+    echo "deb [trusted=yes] file:$APT_TMP/depot ./" >"$APT_TMP/sources.list"
+    APT+=(
+        -o "Dir::Etc::sourcelist=$APT_TMP/sources.list" -o Dir::Etc::sourceparts=/dev/null
+        -o "Dir::State::lists=$APT_TMP/listes"
+        -o APT::Sandbox::User=root   # l'utilisateur _apt n'a pas le droit de lire /home/<utilisateur>
+        # Un paquet du systeme peut monter de version : garder les fichiers de configuration modifies, sans question.
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
+    )
+fi
+"${APT[@]}" update >>"$JOURNAL" 2>&1
+if [[ -z $HORS_LIGNE && -n $DEPOT_PHP ]]; then
     {
-        apt-get install -y software-properties-common ca-certificates
+        "${APT[@]}" install -y software-properties-common ca-certificates
         LC_ALL=C.UTF-8 add-apt-repository -y "$DEPOT_PHP"
-        apt-get update
+        "${APT[@]}" update
     } >>"$JOURNAL" 2>&1
 fi
-PAQUETS_PHP=()
-for ext in fpm cli mysql zip gd intl bcmath mbstring xml curl; do
-    PAQUETS_PHP+=("php$PHP_VERSION-$ext")
-done
-# Depuis PHP 8.5, opcache est integre a PHP : plus de paquet separe.
-[[ $PHP_VERSION != 8.4 ]] || PAQUETS_PHP+=("php$PHP_VERSION-opcache")
-apt-get install -y apache2 mariadb-server mariadb-client rsync unzip ufw openssl "${PAQUETS_PHP[@]}" >>"$JOURNAL" 2>&1
+"${APT[@]}" install -y "${PAQUETS[@]}" >>"$JOURNAL" 2>&1
 # Un depot tiers peut installer d'autres versions de PHP en dependance : on force la bonne.
 update-alternatives --set php "/usr/bin/php$PHP_VERSION" >>"$JOURNAL" 2>&1
 
@@ -137,7 +174,19 @@ chown root:www-data "$DEST/.env"
 chmod 640 "$DEST/.env"
 (cd "$DEST" && php artisan key:generate --force >>"$JOURNAL" 2>&1)
 
-etape "[5/8] Creation des tables (sans comptes de demonstration)"
+if [[ -n $REPRISE ]]; then
+    etape "[5/8] Reprise des donnees sauvegardees"
+    gunzip -c "$REPRISE/base.sql.gz" | mariadb gestion_stock
+    # Anciennes sauvegardes, listees dans le journal de la base (page Sauvegardes du site).
+    if [[ -d $REPRISE/sauvegardes ]]; then
+        mkdir -p "$DEST/storage/app/private/sauvegardes"
+        cp -a "$REPRISE/sauvegardes/." "$DEST/storage/app/private/sauvegardes/"
+        chown -R www-data:www-data "$DEST/storage"
+    fi
+else
+    etape "[5/8] Creation des tables (sans comptes de demonstration)"
+fi
+# Apres une reprise, ajoute seulement les tables ou colonnes apparues depuis la sauvegarde.
 artisan migrate --force >>"$JOURNAL" 2>&1
 artisan optimize >>"$JOURNAL" 2>&1
 
@@ -176,6 +225,17 @@ for i in "${!ADMIN_EMAILS[@]}"; do
     artisan app:create-admin "${ADMIN_EMAILS[$i]}" --prenom="${ADMIN_PRENOMS[$i]}" --nom="${ADMIN_NOMS[$i]}"
 done
 
+if [[ -n $REPRISE ]]; then
+    # Nouvelle sauvegarde tout de suite, et preuve qu'elle se restaure.
+    artisan sauvegarde:creer
+    artisan sauvegarde:verifier
+    CONNEXION="les comptes et mots de passe d'avant la reinstallation."
+else
+    CONNEXION="chaque administrateur avec son email et le mot de
+                    passe affiche ci-dessus (a noter maintenant, puis
+                    a changer dans \"Profil\")."
+fi
+
 trap - ERR
 cat <<FIN
 
@@ -183,9 +243,7 @@ cat <<FIN
   Gestion Stock Relais est installe (PHP $PHP_VERSION).
 
   Adresse du site : http://$NOM_SITE
-  Connexion       : chaque administrateur avec son email et le mot de
-                    passe affiche ci-dessus (a noter maintenant, puis
-                    a changer dans "Profil").
+  Connexion       : $CONNEXION
 
   Tout redemarre automatiquement avec la VM.
   Journal d'installation : $JOURNAL

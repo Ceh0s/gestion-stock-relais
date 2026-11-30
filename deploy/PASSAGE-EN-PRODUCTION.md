@@ -68,8 +68,8 @@ C'est la suggestion de l'équipe technique. Une VM **Ubuntu Server 22.04.5 LTS**
   | 24.04 LTS | 2029 | 8.4, du dépôt tiers `ppa:ondrej/php` (Ubuntu fournit PHP 8.3, trop ancien) |
   | 22.04 LTS | avril 2027 | 8.4, du dépôt tiers `ppa:ondrej/php` (Ubuntu fournit PHP 8.1, trop ancien) |
 
-  Les trois versions ont été testées (installation, connexion, sauvegarde, redémarrage, mise à jour), et la suite de tests de l'application passe sous PHP 8.5. L'installation a besoin d'Internet (voir section 5).
-- **Pour la VM du R450, Ubuntu 26.04 LTS est recommandé** : support le plus long, et les correctifs de sécurité de PHP arrivent directement par Ubuntu. Le dépôt `ppa:ondrej/php` ne publie pas de paquets pour 26.04, et il est en cours de remplacement par packages.sury.org : mieux vaut ne pas en dépendre en production.
+  Les trois versions ont été testées (installation, connexion, sauvegarde, redémarrage, mise à jour), et la suite de tests de l'application passe sous PHP 8.5. L'installation peut se faire avec ou sans Internet (voir section 5).
+- **Pour la VM du R450, Ubuntu 26.04 LTS est recommandé** : support le plus long, et les correctifs de sécurité de PHP arrivent directement par Ubuntu. Le dépôt `ppa:ondrej/php` ne publie pas de paquets pour 26.04, il est désormais étiqueté « deprecated » et en cours de remplacement par packages.sury.org : mieux vaut ne pas en dépendre en production.
 - **Mettre à niveau Ubuntu sur place (22.04 → 26.04) n'est pas conseillé** : PHP changerait de version et de provenance en cours de route. Si la VM de test est restée en 22.04, installer une VM 26.04 neuve sur le R450 et y reprendre les données par une sauvegarde (`deploy/vm/LISEZMOI.md`, section 7 B).
 - Au quotidien, il n'y a presque rien à faire. Les commandes utiles sont dans `deploy/vm/LISEZMOI.md`.
 
@@ -92,10 +92,10 @@ C'est la suggestion de l'équipe technique. Une VM **Ubuntu Server 22.04.5 LTS**
 - **Port 80 (HTTP) ouvert uniquement vers le réseau local.** Le pare-feu de la VM refuse tout le reste. MariaDB n'écoute que sur la VM elle-même (`127.0.0.1`) et n'est jamais joignable depuis le réseau.
 - **Pas d'Internet** : une règle sur le Zyxel USG FLEX bloque toute sortie vers Internet depuis l'IP de la VM. Comment l'application s'installe et tourne malgré tout :
   - **Dépendances de l'application : aucun téléchargement sur la VM.** Les bibliothèques PHP (Composer, dossier `vendor/`) et les fichiers CSS/JS compilés (npm, dossier `public/build/`) sont récupérés sur le PC de développement, qui a Internet, par `deploy/vm/construire-archive.sh`, puis embarqués dans l'archive `GestionStock-vm-<date>.tar.gz`. La VM ne lance jamais `composer` ni `npm`. Une fois en service, l'application ne charge rien depuis Internet (polices et scripts inclus). Les mises à jour de l'application (`mettre-a-jour.sh`) passent aussi par une archive copiée sur le réseau local, sans Internet.
-  - **Logiciels du système (Apache, PHP, MariaDB) : installés une seule fois par `apt`** dans `installer.sh`. C'est la seule étape qui a besoin d'Internet. Trois possibilités :
+  - **Logiciels du système (Apache, PHP, MariaDB) : installés une seule fois par `apt`** dans `installer.sh`. C'est la seule étape qui peut avoir besoin d'Internet. Trois possibilités :
     1. installer sur la VM de test (qui a Internet par le « Default Switch »), puis l'exporter et l'importer sur le R450 : la VM de production n'a alors **jamais** besoin d'Internet (chemin prévu, `deploy/vm/LISEZMOI.md`, section 7 A) ;
     2. ouvrir Internet temporairement pour l'IP de la VM le temps de lancer `installer.sh` (une dizaine de minutes), puis refermer la règle ;
-    3. installation entièrement hors-ligne, avec les paquets `.deb` préparés à l'avance sur une clé USB ou un partage : pas encore disponible, à préparer seulement si les deux premières options sont impossibles.
+    3. installation entièrement hors-ligne (disponible depuis le 2026-11-25) : l'archive `GestionStock-vm-hors-ligne-ubuntu<version>-<date>.tar.gz`, construite par `deploy/vm/construire-archive.sh --hors-ligne 22.04 26.04`, embarque tous les paquets `.deb`. La VM n'a **jamais** besoin d'Internet. Procédure pour réinstaller la VM de test : `deploy/vm/LISEZMOI.md`, section 8.
   - Les mises à jour de sécurité d'Ubuntu passent elles aussi par `apt` : voir la section 9.
 - **HTTPS (optionnel)** : en interne, HTTP suffit pour commencer. Si l'équipe le souhaite, on peut ajouter un certificat délivré par l'autorité de certification du Domaine, s'il y en a une.
 

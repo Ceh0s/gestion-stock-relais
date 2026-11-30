@@ -2,6 +2,17 @@
 
 Ce dossier installe et met à jour l'application sur une VM **Ubuntu Server 22.04, 24.04 ou 26.04** (Hyper-V), avec Apache, PHP-FPM et MariaDB. Ubuntu 26.04 est recommandé pour le serveur de production (support jusqu'en 2031). Les collègues ouvrent ensuite le site dans leur navigateur, depuis le réseau local. Le contexte et les choix sont décrits dans `PASSAGE-EN-PRODUCTION.md` (dossier `deploy/` du projet).
 
+## Deux sortes d'archives
+
+| Archive | Contenu | Usage |
+|---|---|---|
+| `GestionStock-vm-hors-ligne-ubuntu22.04-AAAA-MM-JJ.tar.gz` (idem `26.04`) | Application + **tous les paquets système** (Apache, PHP, MariaDB et leurs dépendances) | Installation **sans aucun accès à Internet**. Prendre celle de la version d'Ubuntu de la VM (`lsb_release -a`) |
+| `GestionStock-vm-AAAA-MM-JJ.tar.gz` | Application seule, beaucoup plus légère | Mises à jour (`mettre-a-jour.sh`), ou installation d'une VM qui a Internet |
+
+`installer.sh` reconnaît l'archive tout seul : si le dossier `paquets/` est présent, il n'utilise que lui. Les archives sont construites sur le PC de développement par `deploy/vm/construire-archive.sh` (avec `--hors-ligne 22.04 26.04` pour la première sorte).
+
+Les paquets embarqués sont une photo prise à la date de l'archive. Les correctifs de sécurité publiés ensuite demandent Internet (`apt upgrade`). Une installation hors-ligne d'Ubuntu 22.04 n'ajoute pas le dépôt `ppa:ondrej/php` à la VM : PHP ne reçoit alors aucun correctif par `apt upgrade`, sauf si ce dépôt y était déjà.
+
 ## Contenu de l'archive
 
 | Fichier | Rôle |
@@ -9,6 +20,9 @@ Ce dossier installe et met à jour l'application sur une VM **Ubuntu Server 22.0
 | `app/` | L'application, prête à l'emploi |
 | `installer.sh` | Première installation (une seule fois par VM) |
 | `mettre-a-jour.sh` | Installation d'une nouvelle version, sans perte de données |
+| `desinstaller.sh` | Retrait complet, avec mise de côté des données (section 8) |
+| `paquets/` | Paquets système `.deb` (archive hors-ligne seulement) |
+| `paquets.sh` | Liste des paquets système, utilisée par `installer.sh` |
 | `env.production`, `gestion-stock.conf`, `php-gestion-stock.ini` | Modèles de configuration utilisés par les scripts |
 | `app/VERSION` | Version du code (copiée avec l'application : `cat /var/www/gestion-stock/VERSION` sur la VM) |
 
@@ -25,24 +39,28 @@ Dans les commandes ci-dessous, **remplacer `8.X` par la version de PHP de la VM*
 
 ## 1. Copier l'archive sur la VM
 
-Depuis un poste du réseau qui a l'archive (`GestionStock-vm-AAAA-MM-JJ.tar.gz`) :
+Depuis un poste du réseau qui a l'archive et son fichier d'empreinte `.sha256` :
 
 ```bash
-scp GestionStock-vm-AAAA-MM-JJ.tar.gz <utilisateur>@<ip-de-la-vm>:~
+scp GestionStock-vm-AAAA-MM-JJ.tar.gz GestionStock-vm-AAAA-MM-JJ.tar.gz.sha256 <utilisateur>@<ip-de-la-vm>:~
 ```
+
+(Remplacer par le nom complet de l'archive choisie, par exemple `GestionStock-vm-hors-ligne-ubuntu22.04-AAAA-MM-JJ.tar.gz`.)
 
 Sous Windows, `scp` est disponible dans PowerShell. Une clé USB ou un partage réseau conviennent aussi.
 
 Puis, sur la VM :
 
 ```bash
+sha256sum -c GestionStock-vm-AAAA-MM-JJ.tar.gz.sha256   # doit répondre « OK » (ou « Réussi »)
+rm -rf GestionStock-vm                                  # retire l'ancienne archive extraite, s'il y en a une
 tar -xzf GestionStock-vm-AAAA-MM-JJ.tar.gz
 cd GestionStock-vm
 ```
 
 ## 2. Première installation
 
-La VM doit avoir accès à Internet **le temps de l'installation** : seul `apt` s'en sert, pour installer Apache, PHP et MariaDB (et PHP 8.4 du dépôt `ppa:ondrej/php` sur 22.04/24.04). Si la VM ne doit jamais avoir Internet, installer sur la VM de test puis la déplacer (section 7 A), ou ouvrir l'accès temporairement le temps du script.
+**Archive hors-ligne : Internet n'est jamais nécessaire.** Avec l'archive légère, la VM doit avoir accès à Internet le temps de l'installation : seul `apt` s'en sert, pour installer Apache, PHP et MariaDB (et PHP 8.4 du dépôt `ppa:ondrej/php` sur 22.04/24.04).
 
 ```bash
 sudo ./installer.sh
@@ -231,3 +249,40 @@ Recommandé si la VM de test est en Ubuntu 22.04 et que la production doit être
    ```
 
 3. Appliquer : `sudo netplan try` (revient en arrière tout seul si la connexion est perdue), puis `sudo netplan apply`.
+
+## 8. Réinstaller sur la même VM, en gardant les données
+
+À utiliser pour repartir d'une installation propre, par exemple pour essayer l'installation hors-ligne. Pour une simple nouvelle version de l'application, utiliser `mettre-a-jour.sh` (section 3).
+
+1. **Choisir l'archive** : `lsb_release -a` doit correspondre à la version d'Ubuntu de l'archive, et `uname -m` doit afficher `x86_64`.
+2. **Se protéger avant de commencer** : dans le Gestionnaire Hyper-V, clic droit sur la VM → *Point de contrôle*. Télécharger aussi une sauvegarde depuis la page *Sauvegardes* du site.
+3. **Copier et extraire l'archive hors-ligne** (section 1). Il faut environ 2 Go libres sur la VM (`df -h /`).
+4. **Couper Internet pour la durée de l'essai** (facultatif, pour prouver que l'installation s'en passe). Depuis la console Hyper-V, ou par SSH depuis le PC hôte :
+
+   ```bash
+   ip route                          # noter la ligne « default via ... »
+   sudo ip route del default         # revient tout seul au redémarrage de la VM
+   ping -c 2 1.1.1.1                 # doit échouer
+   ```
+
+   Par SSH depuis un autre réseau, la connexion serait coupée : dans ce cas, passer par la console Hyper-V.
+5. **Désinstaller** :
+
+   ```bash
+   cd ~/GestionStock-vm
+   sudo ./desinstaller.sh
+   ```
+
+   Le script sauvegarde la base, vérifie que la sauvegarde se restaure, met les données de côté dans `/var/backups/gestion-stock/<date>/`, puis retire le site, Apache, PHP et MariaDB. Si la sauvegarde échoue, il s'arrête et remet le site en ligne.
+6. **Réinstaller en reprenant les données**, avec la commande affichée à la fin de l'étape 5 :
+
+   ```bash
+   sudo ./installer.sh --restaurer /var/backups/gestion-stock/<date>
+   ```
+
+   Seul le nom du site est demandé. Les comptes et les mots de passe sont ceux d'avant. Chacun doit se reconnecter. Le `.env` est neuf : un réglage ajouté à la main (par exemple `SAUVEGARDE_DISQUE_EXTERNE`) est à reporter depuis `/var/backups/gestion-stock/<date>/site/.env`.
+7. **Vérifier** : ouvrir le site, se connecter avec un ancien compte, comparer le nombre de matériels, puis redémarrer la VM (`sudo reboot`) et rouvrir le site. Le redémarrage rétablit aussi Internet.
+
+**En cas de problème** : *Appliquer* le point de contrôle dans Hyper-V ramène la VM à l'état de l'étape 2. Les données restent aussi dans `/var/backups/gestion-stock/<date>/` : `base.sql.gz` (la base), `sauvegardes/`, `site/` (code et `.env`) et `mysql/` (fichiers bruts de MariaDB).
+
+**Quand tout fonctionne**, après quelques jours : supprimer le point de contrôle dans Hyper-V (il grossit avec le temps) et, si on le souhaite, `sudo rm -r /var/backups/gestion-stock/<date>`. Ce dossier contient des données et des mots de passe : il n'est lisible que par root.

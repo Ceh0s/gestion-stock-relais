@@ -48,9 +48,12 @@ La production tourne dans une VM Ubuntu Server (22.04, 24.04 ou 26.04 ; 26.04 re
 ```bash
 deploy/vm/construire-archive.sh
 # -> dist/GestionStock-vm-AAAA-MM-JJ.tar.gz (appli + vendor/ + public/build/ + scripts)
+
+deploy/vm/construire-archive.sh --hors-ligne 22.04 26.04
+# -> dist/GestionStock-vm-hors-ligne-ubuntu<version>-AAAA-MM-JJ.tar.gz (idem + paquets .deb : installation sans Internet)
 ```
 
-Sur la VM, une fois l'archive copiee et extraite : `sudo ./installer.sh` pour la premiere installation (Apache + PHP-FPM + MariaDB ; PHP 8.5 des depots Ubuntu sur 26.04, PHP 8.4 depuis `ppa:ondrej/php` sur 22.04/24.04 ; base avec mot de passe aleatoire, migrations **sans** comptes de demo, un ou plusieurs comptes admin, cron du planificateur, pare-feu ufw ; Internet requis le temps de l'installation), puis `sudo ./mettre-a-jour.sh` pour chaque nouvelle version (maintenance, sauvegarde, code remplace en gardant `.env` et `storage/`, migrations). Mode d'emploi pour l'equipe : [`deploy/vm/LISEZMOI.md`](deploy/vm/LISEZMOI.md).
+Sur la VM, une fois l'archive copiee et extraite : `sudo ./installer.sh` pour la premiere installation (Apache + PHP-FPM + MariaDB ; PHP 8.5 des depots Ubuntu sur 26.04, PHP 8.4 depuis `ppa:ondrej/php` sur 22.04/24.04 ; base avec mot de passe aleatoire, migrations **sans** comptes de demo, un ou plusieurs comptes admin, cron du planificateur, pare-feu ufw ; Internet requis seulement avec l'archive sans paquets), puis `sudo ./mettre-a-jour.sh` pour chaque nouvelle version (maintenance, sauvegarde, code remplace en gardant `.env` et `storage/`, migrations). `desinstaller.sh` puis `installer.sh --restaurer <dossier>` reinstallent la VM en gardant les donnees. Mode d'emploi pour l'equipe : [`deploy/vm/LISEZMOI.md`](deploy/vm/LISEZMOI.md).
 
 La partie « sources + assets + dependances `--no-dev` » est commune avec le pack Windows : `deploy/commun/preparer-app.sh`.
 
