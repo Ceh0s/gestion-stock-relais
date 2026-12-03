@@ -47,7 +47,11 @@ scp GestionStock-vm-AAAA-MM-JJ.tar.gz GestionStock-vm-AAAA-MM-JJ.tar.gz.sha256 <
 
 (Remplacer par le nom complet de l'archive choisie, par exemple `GestionStock-vm-hors-ligne-ubuntu22.04-AAAA-MM-JJ.tar.gz`.)
 
-Sous Windows, `scp` est disponible dans PowerShell. Une clé USB ou un partage réseau conviennent aussi.
+Sous Windows, `scp` est disponible dans PowerShell. Si l'archive arrive sur une clé USB, brancher la clé sur le PC hôte (pas sur la VM) et envoyer les fichiers depuis la clé, par exemple si elle est en `E:` :
+
+```powershell
+scp E:\GestionStock-vm-AAAA-MM-JJ.tar.gz E:\GestionStock-vm-AAAA-MM-JJ.tar.gz.sha256 <utilisateur>@<ip-de-la-vm>:~
+```
 
 Puis, sur la VM :
 
