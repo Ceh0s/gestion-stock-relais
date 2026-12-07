@@ -26,7 +26,7 @@ class SauvegardeTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const DUMP = "-- MariaDB dump\nCREATE TABLE `materiels` (`id` int);\nINSERT INTO `materiels` VALUES (1);\n";
+    private const DUMP = "-- MariaDB dump\nCREATE TABLE `materiels` (`id` int);\nINSERT INTO `materiels` VALUES (1);\n-- Dump completed on 2026-12-07 10:00:00\n";
 
     private User $admin;
 
@@ -56,6 +56,20 @@ class SauvegardeTest extends TestCase
             foreach ($process->command as $argument) {
                 if (str_starts_with($argument, '--result-file=')) {
                     file_put_contents(substr($argument, strlen('--result-file=')), self::DUMP);
+                }
+            }
+
+            return Process::result();
+        });
+    }
+
+    /** Simule un mysqldump qui « réussit » mais laisse un fichier tronqué (cas du double-clic). */
+    private function mysqldumpTronque(): void
+    {
+        Process::fake(function (PendingProcess $process) {
+            foreach ($process->command as $argument) {
+                if (str_starts_with($argument, '--result-file=')) {
+                    file_put_contents(substr($argument, strlen('--result-file=')), "-- MariaDB dump\nCREATE TABLE `materiels`");
                 }
             }
 
@@ -126,6 +140,30 @@ class SauvegardeTest extends TestCase
             Storage::disk('local')->assertExists($sauvegarde->chemin());
             $this->assertSame($sauvegarde->empreinte, hash_file('sha256', Storage::disk('local')->path($sauvegarde->chemin())));
         }
+    }
+
+    /** Capture de la VM : une sauvegarde de 20 o (gzip vide) était marquée « Réussie ». */
+    public function test_un_dump_tronque_est_un_echec(): void
+    {
+        $this->mysqldumpTronque();
+
+        $sauvegarde = app(SauvegardeService::class)->creer($this->admin);
+
+        $this->assertSame('echec', $sauvegarde->statut);
+        $this->assertSame([], Storage::disk('local')->allFiles('sauvegardes'));
+        Notification::assertSentTo($this->admin, SauvegardeEchouee::class);
+    }
+
+    public function test_un_fichier_disparu_n_est_plus_propose_au_telechargement(): void
+    {
+        $this->mysqldumpReussi();
+        $sauvegarde = app(SauvegardeService::class)->creer($this->admin);
+
+        $this->actingAs($this->admin)->get('/sauvegardes')->assertSee('Télécharger')->assertDontSee('Fichier manquant');
+
+        Storage::disk('local')->delete($sauvegarde->chemin());
+
+        $this->actingAs($this->admin)->get('/sauvegardes')->assertDontSee('Télécharger')->assertSee('Fichier manquant');
     }
 
     public function test_une_sauvegarde_bloquee_par_une_autre_est_signalee(): void

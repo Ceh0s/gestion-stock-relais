@@ -71,8 +71,10 @@
                                 <td class="py-2 pr-4 font-mono text-xs" title="SHA-256 : {{ $sauvegarde->empreinte }}">{{ $sauvegarde->empreinte ? substr($sauvegarde->empreinte, 0, 12).'…' : '—' }}</td>
                                 <td class="py-2 pr-4">{{ $sauvegarde->utilisateur?->nomComplet() ?? 'Automatique' }}</td>
                                 <td class="py-2 pr-4 whitespace-nowrap">
-                                    @if ($sauvegarde->estReussie())
+                                    @if ($sauvegarde->estReussie() && isset($fichiersPresents[$sauvegarde->chemin()]))
                                         <a href="{{ route('sauvegardes.download', $sauvegarde) }}" class="text-indigo-600 hover:underline">Télécharger</a>
+                                    @elseif ($sauvegarde->estReussie())
+                                        <span class="text-gray-400" title="Le fichier a été supprimé ou déplacé du serveur.">Fichier manquant</span>
                                     @endif
                                 </td>
                             </tr>

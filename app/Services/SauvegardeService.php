@@ -91,6 +91,9 @@ class SauvegardeService
             'nom_fichier' => $nom,
             'utilisateur_id' => $par?->id,
         ];
+        // Le .sql.gz n'est supprimé en cas d'échec que s'il a été écrit par cette exécution :
+        // jamais celui d'une autre sauvegarde.
+        $finalCree = false;
 
         try {
             // 1. Créer le dossier de sauvegarde.
@@ -106,7 +109,8 @@ class SauvegardeService
             // 2. Exécuter mysqldump.
             $this->dumper($temporaire);
 
-            // 3. Compresser le fichier.
+            // 3. Compresser le fichier, puis vérifier qu'il redonne bien tout le dump.
+            $finalCree = true;
             $this->compresser($temporaire, $final);
 
             // 4. Calculer son empreinte.
@@ -116,7 +120,9 @@ class SauvegardeService
             // 5. Copier le fichier vers un emplacement externe (si configuré).
             $journal['copie_externe'] = $this->copierVersExterne($final, $nom);
         } catch (Throwable $e) {
-            @unlink($final);
+            if ($finalCree) {
+                @unlink($final);
+            }
 
             // Algorithme §17 : le détail technique va dans les journaux, jamais à l'écran.
             Log::error('Sauvegarde de la base échouée', ['fichier' => $nom, 'exception' => $e]);
@@ -234,11 +240,28 @@ class SauvegardeService
         if (! is_file($fichier) || filesize($fichier) === 0) {
             throw new RuntimeException('mysqldump n\'a produit aucun fichier.');
         }
+
+        // mysqldump termine un dump complet par « -- Dump completed on <date> ». Sans cette ligne,
+        // le fichier a été tronqué ou vidé en cours de route : ce n'est pas une sauvegarde.
+        $flux = fopen($fichier, 'rb');
+        try {
+            fseek($flux, -min(200, filesize($fichier)), SEEK_END);
+            $fin = (string) stream_get_contents($flux);
+        } finally {
+            fclose($flux);
+        }
+        if (! str_contains($fin, '-- Dump completed')) {
+            throw new RuntimeException('Le dump est incomplet (pas de ligne « -- Dump completed »).');
+        }
     }
 
-    /** Compresse en gzip par blocs de 1 Mo, sans charger tout le dump en mémoire. */
+    /**
+     * Compresse en gzip par blocs de 1 Mo, sans charger tout le dump en mémoire, puis relit
+     * l'archive pour vérifier qu'elle redonne autant d'octets que le dump d'origine.
+     */
     private function compresser(string $source, string $destination): void
     {
+        $attendu = filesize($source);
         $entree = fopen($source, 'rb');
         $sortie = gzopen($destination, 'wb9');
 
@@ -249,6 +272,20 @@ class SauvegardeService
         } finally {
             fclose($entree);
             gzclose($sortie);
+        }
+
+        $relu = 0;
+        $flux = fopen('compress.zlib://'.$destination, 'rb');
+        try {
+            while (! feof($flux)) {
+                $relu += strlen((string) fread($flux, 1024 * 1024));
+            }
+        } finally {
+            fclose($flux);
+        }
+
+        if ($relu !== $attendu) {
+            throw new RuntimeException("L'archive compressée ne contient pas tout le dump ({$relu} octets sur {$attendu}).");
         }
     }
 

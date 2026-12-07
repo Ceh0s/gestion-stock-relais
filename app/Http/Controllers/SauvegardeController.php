@@ -21,6 +21,9 @@ class SauvegardeController extends Controller
             'sauvegardes' => Sauvegarde::with('utilisateur')->latest()->latest('id')->take(30)->get(),
             'conservationJours' => config('sauvegarde.conservation_jours'),
             'copieExterne' => (bool) config('sauvegarde.disque_externe'),
+            // Fichiers réellement présents : une sauvegarde réussie dont le fichier a disparu
+            // ne doit pas proposer « Télécharger ».
+            'fichiersPresents' => array_flip(Storage::disk('local')->files(config('sauvegarde.dossier'))),
         ]);
     }
 
