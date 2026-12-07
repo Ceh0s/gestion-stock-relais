@@ -9,6 +9,7 @@ use App\Services\SauvegardeService;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
@@ -305,6 +306,150 @@ class SauvegardeTest extends TestCase
             $this->actingAs($utilisateur)->get(route('sauvegardes.download', $sauvegarde))->assertForbidden();
         }
 
+        $this->assertSame(1, Sauvegarde::count());
+    }
+
+/** mysqldump réussit ; mysql (restauration) réussit ou échoue selon $mysqlReussit. */
+    private function mysqlFake(bool $mysqlReussit = true): void
+    {
+        Process::fake(function (PendingProcess $process) use ($mysqlReussit) {
+            if ($process->command[0] === 'mysql') {
+                return $mysqlReussit ? Process::result() : Process::result(errorOutput: 'ERROR 1064 (42000) at line 3', exitCode: 1);
+            }
+            foreach ($process->command as $argument) {
+                if (str_starts_with($argument, '--result-file=')) {
+                    file_put_contents(substr($argument, strlen('--result-file=')), self::DUMP);
+                }
+            }
+
+            return Process::result();
+        });
+    }
+
+    private function fichierEnvoye(string $contenu, string $nom = 'ma_sauvegarde.sql.gz'): UploadedFile
+    {
+        $chemin = tempnam(sys_get_temp_dir(), 'sauv');
+        file_put_contents($chemin, $contenu);
+
+        return new UploadedFile($chemin, $nom, 'application/gzip', null, true);
+    }
+
+    public function test_restaurer_sauvegarde_l_etat_actuel_puis_charge_la_sauvegarde(): void
+    {
+        $this->mysqlFake();
+        $sauvegarde = app(SauvegardeService::class)->creer($this->admin);
+
+        $this->actingAs($this->admin)->post(route('sauvegardes.restaurer', $sauvegarde))
+            ->assertRedirect(route('sauvegardes.index'))
+            ->assertSessionHas('status');
+
+        $avant = Sauvegarde::latest('id')->first();
+        $this->assertTrue($avant->estReussie());
+        $this->assertStringContainsString("Avant restauration de {$sauvegarde->nom_fichier}", $avant->message);
+        Storage::disk('local')->assertExists($avant->chemin());
+
+        Process::assertRan(fn (PendingProcess $p) => $p->command[0] === 'mysql'
+            && end($p->command) === 'gestion_stock'
+            && $p->environment['MYSQL_PWD'] === 'mot-de-passe-secret');
+        // Le journal des sauvegardes est conservé.
+        $this->assertSame(2, Sauvegarde::count());
+    }
+
+    public function test_si_le_retour_a_l_etat_d_avant_echoue_aussi_l_admin_est_prevenu(): void
+    {
+        $this->mysqlFake(mysqlReussit: false);
+        $sauvegarde = app(SauvegardeService::class)->creer($this->admin);
+
+        $this->actingAs($this->admin)->post(route('sauvegardes.restaurer', $sauvegarde))
+            ->assertSessionHasErrors(['sauvegarde' => 'La restauration a échoué et l\'état d\'avant n\'a pas pu être remis. Restaurez la sauvegarde '.Sauvegarde::where('message', 'like', 'Avant%')->value('nom_fichier').'. Détail dans storage/logs/laravel.log.']);
+
+        // mysql a été lancé deux fois : la sauvegarde demandée, puis l'état d'avant.
+        Process::assertRanTimes(fn (PendingProcess $p) => $p->command[0] === 'mysql', 2);
+        Notification::assertSentTo($this->admin, SauvegardeEchouee::class);
+    }
+
+    public function test_une_restauration_ratee_puis_retour_reussi_le_dit(): void
+    {
+        $appels = 0;
+        Process::fake(function (PendingProcess $process) use (&$appels) {
+            if ($process->command[0] === 'mysql') {
+                return ++$appels === 1 ? Process::result(exitCode: 1) : Process::result();
+            }
+            foreach ($process->command as $argument) {
+                if (str_starts_with($argument, '--result-file=')) {
+                    file_put_contents(substr($argument, strlen('--result-file=')), self::DUMP);
+                }
+            }
+
+            return Process::result();
+        });
+        $sauvegarde = app(SauvegardeService::class)->creer($this->admin);
+
+        $this->actingAs($this->admin)->post(route('sauvegardes.restaurer', $sauvegarde))
+            ->assertSessionHasErrors(['sauvegarde' => 'La restauration a échoué : les données d\'avant ont été remises. Détail dans storage/logs/laravel.log.']);
+        $this->assertSame('echec', Sauvegarde::latest('id')->first()->statut);
+    }
+
+    public function test_une_sauvegarde_modifiee_ou_absente_n_est_pas_restauree(): void
+    {
+        $this->mysqlFake();
+        $modifiee = app(SauvegardeService::class)->creer($this->admin);
+        $absente = app(SauvegardeService::class)->creer($this->admin);
+        Storage::disk('local')->put($modifiee->chemin(), gzencode('autre chose'));
+        Storage::disk('local')->delete($absente->chemin());
+
+        $this->actingAs($this->admin)->post(route('sauvegardes.restaurer', $modifiee))->assertSessionHasErrors('sauvegarde');
+        $this->actingAs($this->admin)->post(route('sauvegardes.restaurer', $absente))->assertSessionHasErrors('sauvegarde');
+
+        Process::assertNotRan(fn (PendingProcess $p) => $p->command[0] === 'mysql');
+        $this->assertSame(2, Sauvegarde::count());
+    }
+
+    public function test_importer_une_sauvegarde_l_ajoute_a_la_liste(): void
+    {
+        $this->actingAs($this->admin)->post(route('sauvegardes.importer'), ['fichier' => $this->fichierEnvoye(gzencode(self::DUMP))])
+            ->assertRedirect(route('sauvegardes.index'))
+            ->assertSessionHas('status');
+
+        $importee = Sauvegarde::sole();
+        $this->assertTrue($importee->estReussie());
+        $this->assertStringStartsWith('import_', $importee->nom_fichier);
+        $this->assertStringContainsString('ma_sauvegarde.sql.gz', $importee->message);
+        $this->assertSame(self::DUMP, gzdecode(Storage::disk('local')->get($importee->chemin())));
+        $this->assertSame(hash('sha256', Storage::disk('local')->get($importee->chemin())), $importee->empreinte);
+
+        $this->actingAs($this->admin)->get('/sauvegardes')->assertSee(route('sauvegardes.restaurer', $importee));
+    }
+
+    public function test_importer_refuse_un_fichier_qui_n_est_pas_une_sauvegarde(): void
+    {
+        foreach ([
+            $this->fichierEnvoye('pas du gzip'),
+            $this->fichierEnvoye(gzencode("CREATE TABLE x (id int);\n")),
+            $this->fichierEnvoye(gzencode("-- MariaDB dump\nCREATE TABLE x")),
+            $this->fichierEnvoye(gzencode(self::DUMP), 'sauvegarde.zip'),
+        ] as $fichier) {
+            $this->actingAs($this->admin)->post(route('sauvegardes.importer'), ['fichier' => $fichier])
+                ->assertSessionHasErrors();
+        }
+
+        $this->assertSame(0, Sauvegarde::count());
+        $this->assertSame([], Storage::disk('local')->allFiles('sauvegardes'));
+    }
+
+    public function test_seul_l_administrateur_importe_et_restaure(): void
+    {
+        $this->mysqlFake();
+        $sauvegarde = app(SauvegardeService::class)->creer();
+
+        foreach (['gestionnaire_stock', 'technicien', 'consultation', 'auditeur'] as $role) {
+            $utilisateur = User::factory()->create(['role' => $role]);
+
+            $this->actingAs($utilisateur)->post(route('sauvegardes.restaurer', $sauvegarde))->assertForbidden();
+            $this->actingAs($utilisateur)->post(route('sauvegardes.importer'), ['fichier' => $this->fichierEnvoye(gzencode(self::DUMP))])->assertForbidden();
+        }
+
+        Process::assertNotRan(fn (PendingProcess $p) => $p->command[0] === 'mysql');
         $this->assertSame(1, Sauvegarde::count());
     }
 

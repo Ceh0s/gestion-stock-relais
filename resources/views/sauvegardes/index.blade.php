@@ -34,6 +34,25 @@
                 </form>
             </div>
 
+            <div class="bg-white shadow-sm rounded-lg p-6">
+                <h3 class="font-semibold text-gray-800 mb-2">Revenir à d'anciennes données</h3>
+                <ul class="text-sm text-gray-600 mb-4 list-disc list-inside space-y-1">
+                    <li>Cliquez sur <strong>Restaurer</strong> sur une ligne de la liste ci-dessous : toutes les données actuelles sont remplacées par celles de cette sauvegarde.</li>
+                    <li>L'état actuel est sauvegardé juste avant : vous pouvez toujours annuler en restaurant cette sauvegarde « Avant restauration ».</li>
+                    <li>Pour une sauvegarde téléchargée plus tôt (fichier <code>.sql.gz</code>), importez-la d'abord ici : elle s'ajoute à la liste, puis restaurez-la.</li>
+                </ul>
+
+                <form method="POST" action="{{ route('sauvegardes.importer') }}" enctype="multipart/form-data"
+                      x-data="{ envoi: false }" @submit="envoi = true" class="flex flex-wrap items-center gap-3">
+                    @csrf
+                    <input type="file" name="fichier" accept=".gz" required class="text-sm">
+                    <x-secondary-button type="submit" x-bind:disabled="envoi" class="disabled:opacity-50 disabled:cursor-wait">
+                        <span x-show="! envoi">{{ __('Importer une sauvegarde') }}</span>
+                        <span x-show="envoi" x-cloak>{{ __('Import en cours…') }}</span>
+                    </x-secondary-button>
+                </form>
+            </div>
+
             <div class="bg-white shadow-sm rounded-lg p-6 overflow-x-auto">
                 <h3 class="font-semibold text-gray-800 mb-4">Dernières sauvegardes</h3>
                 <table class="min-w-full divide-y divide-gray-200 text-sm">
@@ -73,6 +92,15 @@
                                 <td class="py-2 pr-4 whitespace-nowrap">
                                     @if ($sauvegarde->estReussie() && isset($fichiersPresents[$sauvegarde->chemin()]))
                                         <a href="{{ route('sauvegardes.download', $sauvegarde) }}" class="text-indigo-600 hover:underline">Télécharger</a>
+                                        <form method="POST" action="{{ route('sauvegardes.restaurer', $sauvegarde) }}" class="inline ml-3"
+                                              x-data="{ envoi: false }"
+                                              @submit="if (! confirm(@js('Toutes les données actuelles seront remplacées par celles du '.$sauvegarde->created_at->format('d/m/Y H:i').'. Une sauvegarde de l\'état actuel sera faite avant. Continuer ?'))) { $event.preventDefault(); } else { envoi = true; }">
+                                            @csrf
+                                            <button type="submit" x-bind:disabled="envoi" class="text-red-700 hover:underline disabled:opacity-50 disabled:cursor-wait">
+                                                <span x-show="! envoi">Restaurer</span>
+                                                <span x-show="envoi" x-cloak>Restauration…</span>
+                                            </button>
+                                        </form>
                                     @elseif ($sauvegarde->estReussie())
                                         <span class="text-gray-400" title="Le fichier a été supprimé ou déplacé du serveur.">Fichier manquant</span>
                                     @endif

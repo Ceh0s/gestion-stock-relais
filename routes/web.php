@@ -64,6 +64,8 @@ Route::middleware('auth')->group(function () {
         // Sauvegardes de la base (Algorithme §16).
         Route::get('/sauvegardes', [SauvegardeController::class, 'index'])->name('sauvegardes.index');
         Route::post('/sauvegardes', [SauvegardeController::class, 'store'])->name('sauvegardes.store');
+        Route::post('/sauvegardes/importer', [SauvegardeController::class, 'importer'])->name('sauvegardes.importer');
+        Route::post('/sauvegardes/{sauvegarde}/restaurer', [SauvegardeController::class, 'restaurer'])->name('sauvegardes.restaurer');
         Route::get('/sauvegardes/{sauvegarde}/telecharger', [SauvegardeController::class, 'download'])->name('sauvegardes.download');
 
         // Suppression définitive : uniquement ce qui n'a jamais servi (sinon on désactive).

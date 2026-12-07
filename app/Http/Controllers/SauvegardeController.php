@@ -8,6 +8,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -37,6 +38,41 @@ class SauvegardeController extends Controller
 
         return redirect()->route('sauvegardes.index')
             ->with('status', "Sauvegarde {$sauvegarde->nom_fichier} créée ({$sauvegarde->tailleLisible()}).");
+    }
+
+    public function importer(Request $request, SauvegardeService $service): RedirectResponse
+    {
+        $request->validate([
+            // 20 Mo : limite d'envoi de PHP sur la VM (deploy/vm/php-gestion-stock.ini).
+            'fichier' => ['required', 'file', 'max:20480', function (string $attribut, mixed $valeur, \Closure $echec) {
+                if (! str_ends_with(strtolower($valeur->getClientOriginalName()), '.sql.gz')) {
+                    $echec('Le fichier doit être une sauvegarde .sql.gz.');
+                }
+            }],
+        ], [], ['fichier' => 'fichier de sauvegarde']);
+
+        try {
+            $sauvegarde = $service->importer($request->file('fichier'), $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()->route('sauvegardes.index')->withErrors(['sauvegarde' => $e->getMessage()]);
+        }
+
+        return redirect()->route('sauvegardes.index')
+            ->with('status', "Sauvegarde importée sous le nom {$sauvegarde->nom_fichier}. Cliquez sur « Restaurer » sur sa ligne pour remettre ces données.");
+    }
+
+    public function restaurer(Request $request, Sauvegarde $sauvegarde, SauvegardeService $service): RedirectResponse
+    {
+        set_time_limit(1800);
+
+        try {
+            $avant = $service->restaurer($sauvegarde, $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()->route('sauvegardes.index')->withErrors(['sauvegarde' => $e->getMessage()]);
+        }
+
+        return redirect()->route('sauvegardes.index')
+            ->with('status', "Données restaurées depuis {$sauvegarde->nom_fichier}. L'état d'avant a été sauvegardé dans {$avant->nom_fichier}.");
     }
 
     public function download(Sauvegarde $sauvegarde): StreamedResponse|RedirectResponse

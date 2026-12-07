@@ -8,6 +8,8 @@ use App\Models\Sauvegarde;
 use App\Models\User;
 use App\Notifications\SauvegardeEchouee;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -29,6 +31,13 @@ class SauvegardeService
     private const DUREE_MAX_SECONDES = 1800;
 
     /**
+     * Tables qui ne reviennent pas en arrière lors d'une restauration : le journal des sauvegardes
+     * doit continuer à décrire les fichiers présents sur le disque, et les sessions et le cache
+     * (verrous compris) appartiennent à l'application en cours, pas aux données métier.
+     */
+    private const TABLES_CONSERVEES = ['sauvegardes', 'sessions', 'cache', 'cache_locks'];
+
+    /**
      * Crée une sauvegarde complète. Ne lève jamais d'exception : un échec est enregistré
      * dans le journal, détaillé dans les logs et signalé aux administrateurs.
      *
@@ -39,6 +48,7 @@ class SauvegardeService
         // Une seule sauvegarde à la fois (double-clic sur le bouton, manuelle pendant l'automatique) :
         // sans ce verrou, deux sauvegardes de la même seconde écrivaient dans les mêmes fichiers,
         // et celle qui échouait pouvait effacer le fichier de l'autre. La suivante attend son tour.
+        // Le même verrou protège la restauration.
         $verrou = Cache::lock('sauvegarde:creer', self::DUREE_MAX_SECONDES * 2);
 
         try {
@@ -63,13 +73,194 @@ class SauvegardeService
     }
 
     /**
+     * Ajoute à la liste une sauvegarde envoyée depuis un poste (téléchargée plus tôt, ou venant
+     * d'une autre machine). Rien n'est restauré : l'administrateur la restaure ensuite.
+     *
+     * @throws RuntimeException avec un message lisible si le fichier n'est pas une sauvegarde complète
+     */
+    public function importer(UploadedFile $fichier, User $par): Sauvegarde
+    {
+        $this->controlerArchive($fichier->getRealPath());
+
+        $disque = Storage::disk('local');
+        $dossier = config('sauvegarde.dossier');
+        $nom = $this->nomLibre('import_');
+        $disque->makeDirectory($dossier);
+        $disque->putFileAs($dossier, $fichier, $nom);
+        $chemin = $disque->path($dossier.'/'.$nom);
+
+        Log::info('Sauvegarde importée', ['fichier' => $nom, 'origine' => $fichier->getClientOriginalName(), 'par' => $par->id]);
+
+        return Sauvegarde::create([
+            'nom_fichier' => $nom,
+            'utilisateur_id' => $par->id,
+            'statut' => 'reussie',
+            'taille' => filesize($chemin),
+            'empreinte' => hash_file('sha256', $chemin),
+            'copie_externe' => false,
+            'message' => 'Fichier importé : '.$fichier->getClientOriginalName(),
+        ]);
+    }
+
+    /**
+     * Remplace toutes les données de la base principale par celles de la sauvegarde. L'état actuel
+     * est d'abord sauvegardé ; si la restauration échoue, cet état est remis automatiquement.
+     *
+     * @return Sauvegarde la sauvegarde de l'état d'avant la restauration
+     *
+     * @throws RuntimeException avec un message lisible si la restauration est refusée ou a échoué
+     */
+    public function restaurer(Sauvegarde $sauvegarde, User $par): Sauvegarde
+    {
+        $verrou = Cache::lock('sauvegarde:creer', self::DUREE_MAX_SECONDES * 2);
+
+        try {
+            $verrou->block(self::DUREE_MAX_SECONDES);
+        } catch (LockTimeoutException) {
+            throw new RuntimeException('Une sauvegarde est en cours depuis trop longtemps : réessayez plus tard.');
+        }
+
+        try {
+            return $this->restaurerSansVerrou($sauvegarde, $par);
+        } finally {
+            $verrou->release();
+        }
+    }
+
+    private function restaurerSansVerrou(Sauvegarde $sauvegarde, User $par): Sauvegarde
+    {
+        // 1. Contrôler le fichier avant de toucher à quoi que ce soit.
+        $chemin = $this->cheminControle($sauvegarde);
+        $this->controlerArchive($chemin);
+
+        // 2. Sauvegarder l'état actuel, pour pouvoir y revenir.
+        $avant = $this->creerSansVerrou($par, "Avant restauration de {$sauvegarde->nom_fichier}.");
+        if (! $avant->estReussie()) {
+            throw new RuntimeException('La sauvegarde de l\'état actuel a échoué : restauration annulée, aucune donnée n\'a été modifiée.');
+        }
+
+        Log::warning('Restauration de la base principale', ['fichier' => $sauvegarde->nom_fichier, 'par' => $par->id, 'sauvegarde_avant' => $avant->nom_fichier]);
+
+        // 3. Mettre de côté ce qui ne doit pas revenir en arrière.
+        $conservees = [];
+        foreach (self::TABLES_CONSERVEES as $table) {
+            $conservees[$table] = DB::table($table)->get()->map(fn ($ligne) => (array) $ligne)->all();
+        }
+
+        try {
+            // 4. Charger la sauvegarde dans la base principale, puis remettre la base au niveau
+            //    de cette version de l'application (sauvegarde d'une version plus ancienne).
+            $this->executerSql($this->connexionPrincipale(), $chemin);
+            $this->apresChargement($conservees);
+        } catch (Throwable $e) {
+            Log::error('Restauration de la base échouée', ['fichier' => $sauvegarde->nom_fichier, 'exception' => $e]);
+
+            // 5. Remettre l'état d'avant.
+            try {
+                $this->executerSql($this->connexionPrincipale(), Storage::disk('local')->path($avant->chemin()));
+                $this->apresChargement($conservees);
+            } catch (Throwable $e2) {
+                Log::critical('Retour à l\'état d\'avant la restauration impossible', ['fichier' => $avant->nom_fichier, 'exception' => $e2]);
+                $this->alerterAdministrateurs($this->journalEchec("Restauration de {$sauvegarde->nom_fichier} échouée, et retour à l'état d'avant impossible : restaurez {$avant->nom_fichier}.", $par));
+
+                throw new RuntimeException("La restauration a échoué et l'état d'avant n'a pas pu être remis. Restaurez la sauvegarde {$avant->nom_fichier}. Détail dans storage/logs/laravel.log.");
+            }
+
+            $this->alerterAdministrateurs($this->journalEchec("Restauration de {$sauvegarde->nom_fichier} échouée : les données d'avant ont été remises.", $par));
+
+            throw new RuntimeException('La restauration a échoué : les données d\'avant ont été remises. Détail dans storage/logs/laravel.log.');
+        }
+
+        Log::warning('Restauration de la base réussie', ['fichier' => $sauvegarde->nom_fichier]);
+
+        return $avant;
+    }
+
+    /** Après le chargement d'un dump : migrations éventuelles, puis tables conservées remises. */
+    private function apresChargement(array $conservees): void
+    {
+        if (Artisan::call('migrate', ['--force' => true]) !== 0) {
+            throw new RuntimeException('Les migrations ont échoué après la restauration : '.Artisan::output());
+        }
+
+        foreach ($conservees as $table => $lignes) {
+            DB::table($table)->delete();
+            foreach (array_chunk($lignes, 500) as $paquet) {
+                DB::table($table)->insert($paquet);
+            }
+        }
+    }
+
+    /** Ligne « Échec » du journal, pour qu'une restauration ratée se voie sur la page et le tableau de bord. */
+    private function journalEchec(string $message, User $par): Sauvegarde
+    {
+        return Sauvegarde::create([
+            'nom_fichier' => $this->nomLibre(),
+            'utilisateur_id' => $par->id,
+            'statut' => 'echec',
+            'message' => $message,
+        ]);
+    }
+
+    /** Chemin du fichier d'une sauvegarde réussie, présent et intact (empreinte inchangée). */
+    private function cheminControle(Sauvegarde $sauvegarde): string
+    {
+        if (! $sauvegarde->estReussie()) {
+            throw new RuntimeException("La sauvegarde {$sauvegarde->nom_fichier} a échoué : il n'y a rien à restaurer.");
+        }
+
+        $chemin = Storage::disk('local')->path($sauvegarde->chemin());
+        if (! is_file($chemin)) {
+            throw new RuntimeException("Le fichier {$sauvegarde->nom_fichier} est introuvable (supprimé ou déplacé).");
+        }
+        if (hash_file('sha256', $chemin) !== $sauvegarde->empreinte) {
+            throw new RuntimeException("Le fichier {$sauvegarde->nom_fichier} a été modifié ou est corrompu : son empreinte ne correspond plus.");
+        }
+
+        return $chemin;
+    }
+
+    /**
+     * Vérifie qu'un fichier est un dump mysqldump complet compressé en gzip : il commence par
+     * l'en-tête de mysqldump et se termine par « -- Dump completed ».
+     */
+    private function controlerArchive(string $chemin): void
+    {
+        $flux = @gzopen($chemin, 'rb');
+        if ($flux === false) {
+            throw new RuntimeException('Ce fichier n\'est pas une sauvegarde lisible (.sql.gz attendu).');
+        }
+
+        try {
+            $debut = (string) gzread($flux, 1024);
+            $fin = $debut;
+            while (! gzeof($flux)) {
+                $bloc = gzread($flux, 1024 * 1024);
+                if ($bloc === false) {
+                    throw new RuntimeException('Ce fichier .sql.gz est abîmé : il ne se décompresse pas entièrement.');
+                }
+                $fin = substr($fin.$bloc, -200);
+            }
+        } finally {
+            gzclose($flux);
+        }
+
+        if (! str_contains($debut, '-- MariaDB dump') && ! str_contains($debut, '-- MySQL dump')) {
+            throw new RuntimeException('Ce fichier n\'est pas une sauvegarde de la base (en-tête mysqldump absent).');
+        }
+        if (! str_contains($fin, '-- Dump completed')) {
+            throw new RuntimeException('Cette sauvegarde est incomplète (pas de ligne « -- Dump completed ») : elle ne peut pas être restaurée.');
+        }
+    }
+
+    /**
      * Nom de fichier pas encore utilisé. Les secondes évitent qu'une sauvegarde manuelle écrase
      * l'automatique de la même minute ; un suffixe départage deux sauvegardes de la même seconde.
      */
-    private function nomLibre(): string
+    private function nomLibre(string $prefixe = 'gestion_stock_'): string
     {
         $disque = Storage::disk('local');
-        $base = 'gestion_stock_'.now()->format('Y-m-d_H-i-s');
+        $base = $prefixe.now()->format('Y-m-d_H-i-s');
         $nom = $base.'.sql.gz';
 
         for ($n = 2; $disque->exists(config('sauvegarde.dossier').'/'.$nom) || Sauvegarde::where('nom_fichier', $nom)->exists(); $n++) {
@@ -79,7 +270,7 @@ class SauvegardeService
         return $nom;
     }
 
-    private function creerSansVerrou(?User $par): Sauvegarde
+    private function creerSansVerrou(?User $par, ?string $note = null): Sauvegarde
     {
         $disque = Storage::disk('local');
         $dossier = config('sauvegarde.dossier');
@@ -142,7 +333,7 @@ class SauvegardeService
         // 6. Enregistrer le résultat dans le journal.
         $sauvegarde = Sauvegarde::create($journal + [
             'statut' => 'reussie',
-            'message' => $journal['copie_externe'] ? null : 'Pas de copie externe configurée.',
+            'message' => trim($note.' '.($journal['copie_externe'] ? '' : 'Pas de copie externe configurée.')) ?: null,
         ]);
 
         // 7. Supprimer les sauvegardes trop anciennes (après la réussite, jamais avant).
@@ -162,17 +353,7 @@ class SauvegardeService
      */
     public function verifier(Sauvegarde $sauvegarde): array
     {
-        if (! $sauvegarde->estReussie()) {
-            throw new RuntimeException("La sauvegarde {$sauvegarde->nom_fichier} a échoué : il n'y a rien à restaurer.");
-        }
-
-        $chemin = Storage::disk('local')->path($sauvegarde->chemin());
-        if (! is_file($chemin)) {
-            throw new RuntimeException("Le fichier {$sauvegarde->nom_fichier} est introuvable (supprimé ou déplacé).");
-        }
-        if (hash_file('sha256', $chemin) !== $sauvegarde->empreinte) {
-            throw new RuntimeException("Le fichier {$sauvegarde->nom_fichier} a été modifié ou est corrompu : son empreinte ne correspond plus.");
-        }
+        $chemin = $this->cheminControle($sauvegarde);
 
         $principale = $this->connexionPrincipale();
         $test = array_merge($principale, array_filter(config('sauvegarde.base_test'), fn ($v) => $v !== null && $v !== ''));
@@ -185,18 +366,10 @@ class SauvegardeService
             throw new RuntimeException('La base de test est la base principale : restauration refusée pour ne pas écraser les données.');
         }
 
-        $flux = fopen('compress.zlib://'.$chemin, 'rb');
         try {
-            $resultat = Process::env(['MYSQL_PWD' => (string) $test['password']])
-                ->timeout(self::DUREE_MAX_SECONDES)
-                ->input($flux)
-                ->run([config('sauvegarde.mysql'), ...$this->optionsConnexion($test), $test['database']]);
-        } finally {
-            fclose($flux);
-        }
-
-        if ($resultat->failed()) {
-            Log::error('Restauration de test échouée', ['fichier' => $sauvegarde->nom_fichier, 'sortie' => $resultat->errorOutput()]);
+            $this->executerSql($test, $chemin);
+        } catch (RuntimeException $e) {
+            Log::error('Restauration de test échouée', ['fichier' => $sauvegarde->nom_fichier, 'sortie' => $e->getMessage()]);
 
             throw new RuntimeException('La restauration dans la base de test a échoué. Détail dans storage/logs/laravel.log.');
         }
@@ -215,6 +388,24 @@ class SauvegardeService
         DB::purge('sauvegarde_test');
 
         return $comparaison;
+    }
+
+    /** Envoie un dump .sql.gz au client mysql sur la base $connexion (décompressé à la volée). */
+    private function executerSql(array $connexion, string $chemin): void
+    {
+        $flux = fopen('compress.zlib://'.$chemin, 'rb');
+        try {
+            $resultat = Process::env(['MYSQL_PWD' => (string) $connexion['password']])
+                ->timeout(self::DUREE_MAX_SECONDES)
+                ->input($flux)
+                ->run([config('sauvegarde.mysql'), ...$this->optionsConnexion($connexion), $connexion['database']]);
+        } finally {
+            fclose($flux);
+        }
+
+        if ($resultat->failed()) {
+            throw new RuntimeException('mysql a échoué (code '.$resultat->exitCode().') : '.trim($resultat->errorOutput()));
+        }
     }
 
     /** Lance mysqldump vers $fichier. Le mot de passe passe par l'environnement, pas par la ligne de commande. */

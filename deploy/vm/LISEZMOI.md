@@ -121,6 +121,8 @@ sudo systemctl reload php8.X-fpm
 sudo -u www-data php artisan up
 ```
 
+Pour revenir à d'anciennes données (erreur de saisie, import raté…) : page **Sauvegardes**, bouton **Restaurer** sur la ligne voulue. L'état actuel est sauvegardé juste avant (ligne « Avant restauration de … »), donc on peut toujours annuler en restaurant cette ligne. Une sauvegarde téléchargée plus tôt (fichier `.sql.gz`) s'ajoute à la liste avec **Importer une sauvegarde**, puis se restaure de la même façon.
+
 ## 4. Commandes utiles
 
 Toutes les commandes `artisan` se lancent depuis `/var/www/gestion-stock`, avec l'utilisateur `www-data` :
