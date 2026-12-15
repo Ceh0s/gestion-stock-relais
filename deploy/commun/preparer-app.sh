@@ -27,7 +27,7 @@ git ls-files -z --cached --others --exclude-standard \
     | tar --null --ignore-failed-read -T - -cf - 2>/dev/null \
     | tar -xf - -C "$CIBLE"
 # Outils de developpement et de deploiement inutiles sur le serveur.
-rm -rf "$CIBLE"/{tests,docker,deploy,.github} \
+rm -rf "$CIBLE"/{tests,docker,deploy,.github,.claude} \
        "$CIBLE"/{docker-compose.yml,phpunit.xml,AGENTS.md,CLAUDE.md,.editorconfig,.env.example} \
        "$CIBLE"/{package.json,package-lock.json,.npmrc,vite.config.js,tailwind.config.js,postcss.config.js}
 
