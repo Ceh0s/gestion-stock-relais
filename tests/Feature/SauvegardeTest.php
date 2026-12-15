@@ -293,6 +293,17 @@ class SauvegardeTest extends TestCase
             ->assertRedirect(route('sauvegardes.index'));
     }
 
+    public function test_le_guide_est_accessible_depuis_la_page_des_sauvegardes(): void
+    {
+        config(['sauvegarde.conservation_jours' => 45]);
+
+        $this->actingAs($this->admin)->get('/sauvegardes')->assertSee(route('sauvegardes.guide'));
+        $this->actingAs($this->admin)->get('/sauvegardes/guide')
+            ->assertOk()
+            ->assertSee('Étape 2 : importer le fichier')
+            ->assertSee('plus de 45 jours');
+    }
+
     public function test_seul_l_administrateur_accede_aux_sauvegardes(): void
     {
         $this->mysqldumpReussi();
@@ -302,6 +313,7 @@ class SauvegardeTest extends TestCase
             $utilisateur = User::factory()->create(['role' => $role]);
 
             $this->actingAs($utilisateur)->get('/sauvegardes')->assertForbidden();
+            $this->actingAs($utilisateur)->get('/sauvegardes/guide')->assertForbidden();
             $this->actingAs($utilisateur)->post('/sauvegardes')->assertForbidden();
             $this->actingAs($utilisateur)->get(route('sauvegardes.download', $sauvegarde))->assertForbidden();
         }

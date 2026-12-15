@@ -41,6 +41,9 @@
                     <li>L'état actuel est sauvegardé juste avant : vous pouvez toujours annuler en restaurant cette sauvegarde « Avant restauration ».</li>
                     <li>Pour une sauvegarde téléchargée plus tôt (fichier <code>.sql.gz</code>), importez-la d'abord ici : elle s'ajoute à la liste, puis restaurez-la.</li>
                 </ul>
+                <p class="text-sm mb-4">
+                    <a href="{{ route('sauvegardes.guide') }}" class="font-medium text-indigo-600 hover:underline">Guide : trouver et importer une sauvegarde</a>
+                </p>
 
                 <form method="POST" action="{{ route('sauvegardes.importer') }}" enctype="multipart/form-data"
                       x-data="{ envoi: false }" @submit="envoi = true" class="flex flex-wrap items-center gap-3">

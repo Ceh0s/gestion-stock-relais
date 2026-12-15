@@ -28,6 +28,15 @@ class SauvegardeController extends Controller
         ]);
     }
 
+    /** Mode d'emploi : trouver une sauvegarde, l'importer, la restaurer. */
+    public function guide(): View
+    {
+        return view('sauvegardes.guide', [
+            'conservationJours' => config('sauvegarde.conservation_jours'),
+            'dossierServeur' => Storage::disk('local')->path(config('sauvegarde.dossier')),
+        ]);
+    }
+
     public function store(Request $request, SauvegardeService $service): RedirectResponse
     {
         $sauvegarde = $service->creer($request->user());
