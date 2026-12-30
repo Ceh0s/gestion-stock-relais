@@ -17,7 +17,7 @@ class MaterielsExport implements FromCollection, WithHeadings
         return [
             'reference', 'type_materiel', 'marque', 'modele', 'numero_serie', 'reference_constructeur',
             'condition_stock', 'statut', 'site', 'emplacement', 'utilisateur',
-            'date_acquisition', 'date_fin_garantie', 'commentaire',
+            'date_acquisition', 'date_fin_garantie', 'commentaire', 'image_url',
         ];
     }
 
@@ -42,6 +42,7 @@ class MaterielsExport implements FromCollection, WithHeadings
             'date_acquisition' => $materiel->date_acquisition?->toDateString(),
             'date_fin_garantie' => $materiel->date_fin_garantie?->toDateString(),
             'commentaire' => $materiel->commentaire,
+            'image_url' => $materiel->image_url,
         ]);
     }
 }

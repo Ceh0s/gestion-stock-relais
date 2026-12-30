@@ -7,11 +7,12 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'reference', 'type_materiel', 'marque', 'modele', 'numero_serie', 'reference_constructeur',
     'condition_stock', 'statut', 'emplacement_id', 'utilisateur_id',
-    'date_acquisition', 'date_fin_garantie', 'commentaire', 'version',
+    'date_acquisition', 'date_fin_garantie', 'commentaire', 'image_url', 'version',
 ])]
 class Materiel extends Model
 {
@@ -44,6 +45,8 @@ class Materiel extends Model
         'retour' => 'Retour',
     ];
 
+    public const PHOTO_SANS_CONTENU = 'photo:id,materiel_id,nom_origine';
+
     public static function libelleStatut(?string $statut): ?string
     {
         return $statut === null ? null : (self::LIBELLES_STATUTS[$statut] ?? $statut);
@@ -70,6 +73,12 @@ class Materiel extends Model
     public function utilisateur(): BelongsTo
     {
         return $this->belongsTo(User::class, 'utilisateur_id');
+    }
+
+    /** Pour l'affichage, charger sans le contenu de l'image : load(Materiel::PHOTO_SANS_CONTENU). */
+    public function photo(): HasOne
+    {
+        return $this->hasOne(Photo::class);
     }
 
     public function mouvements(): HasMany

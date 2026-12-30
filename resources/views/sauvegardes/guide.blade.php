@@ -47,7 +47,7 @@
                 </ol>
                 <ul class="mt-3 list-disc list-inside space-y-1 text-gray-600">
                     <li>N'ouvrez pas et ne décompressez pas le fichier : il s'importe tel quel.</li>
-                    <li>Taille maximale : 20 Mo. Au-delà, demandez à l'équipe technique.</li>
+                    <li>Taille maximale : 100 Mo. Au-delà, demandez à l'équipe technique.</li>
                     <li>La colonne «&nbsp;Date&nbsp;» de cette ligne est la date de l'import. Celle des données est dans le nom du fichier d'origine.</li>
                 </ul>
             </div>
@@ -55,7 +55,7 @@
             <div class="bg-white shadow-sm rounded-lg p-6">
                 <h3 class="font-semibold text-gray-800 mb-2">Étape 3 : restaurer les données</h3>
                 <p class="mb-3 bg-red-50 border border-red-200 text-red-700 rounded-md p-3">
-                    <strong>Toutes les données actuelles sont remplacées</strong> par celles de la sauvegarde : matériels, mouvements, sites, comptes et mots de passe. Ce qui a été saisi depuis disparaît du site.
+                    <strong>Toutes les données actuelles sont remplacées</strong> par celles de la sauvegarde : matériels, photos, mouvements, sites, comptes et mots de passe. Ce qui a été saisi depuis disparaît du site.
                 </p>
                 <ol class="list-decimal list-inside space-y-1">
                     <li>Prévenez vos collègues, pour que personne ne saisisse de données pendant l'opération.</li>

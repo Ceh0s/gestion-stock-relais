@@ -26,13 +26,14 @@
             <div class="bg-white shadow-sm rounded-lg p-6">
                 <p class="text-sm text-gray-600 mb-4">
                     Le fichier doit contenir au minimum les colonnes : <code>reference, type_materiel, marque, modele, condition_stock, statut, site, emplacement</code>.
-                    Colonnes facultatives : <code>numero_serie, reference_constructeur, utilisateur, date_acquisition, date_fin_garantie, commentaire</code>.
+                    Colonnes facultatives : <code>numero_serie, reference_constructeur, utilisateur, date_acquisition, date_fin_garantie, commentaire, image_url</code>.
                     En cas d'erreur sur une seule ligne, l'import complet est rejeté (mode strict).
                 </p>
                 <ul class="text-sm text-gray-600 mb-4 list-disc list-inside space-y-1">
                     <li><code>statut</code> et <code>condition_stock</code> acceptent la valeur technique (<code>a_verifier</code>) ou le libellé affiché (« À vérifier »).</li>
                     <li><code>utilisateur</code> : email du compte, obligatoire pour un matériel au statut <code>attribue</code> et accepté uniquement dans ce cas.</li>
                     <li>Dates au format JJ/MM/AAAA ou AAAA-MM-JJ (les cellules au format date d'Excel sont aussi acceptées).</li>
+                    <li><code>image_url</code> : lien d'une image, commençant par http:// ou https://. Les photos envoyées dans l'application ne sont ni importées ni exportées.</li>
                     <li>Un fichier obtenu avec « Exporter Excel » a déjà le bon format.</li>
                 </ul>
 

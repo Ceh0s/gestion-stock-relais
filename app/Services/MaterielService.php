@@ -5,14 +5,18 @@ namespace App\Services;
 use App\Models\Emplacement;
 use App\Models\Materiel;
 use App\Models\Mouvement;
+use App\Models\Photo;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class MaterielService
 {
+    public function __construct(private readonly PhotoService $photos) {}
+
     // Champs saisis librement pour lesquels on propose les valeurs déjà connues
     // (cahier des charges §7 : éviter les doublons et les fautes de saisie).
     public const CHAMPS_SUGGERES = ['type_materiel', 'marque', 'modele'];
@@ -62,7 +66,7 @@ class MaterielService
         return $data;
     }
 
-    public function ajouter(array $data, User $acteur): Materiel
+    public function ajouter(array $data, User $acteur, ?UploadedFile $photo = null): Materiel
     {
         $data = $this->harmoniserLibelles($data);
         $data['reference'] = strtoupper(trim($data['reference']));
@@ -88,8 +92,13 @@ class MaterielService
             throw ValidationException::withMessages(['utilisateur_id' => 'Un utilisateur doit être sélectionné pour un matériel attribué.']);
         }
 
-        return DB::transaction(function () use ($data, $acteur) {
+        $donneesPhoto = $photo ? $this->photos->preparer($photo) : null;
+
+        return DB::transaction(function () use ($data, $acteur, $donneesPhoto) {
             $materiel = Materiel::create($data);
+            if ($donneesPhoto) {
+                $materiel->photo()->create($donneesPhoto);
+            }
             $this->tracerCreation($materiel, $acteur);
 
             return $materiel;
@@ -117,18 +126,20 @@ class MaterielService
     // L'emplacement, le statut et l'utilisateur passent par les actions dédiées.
     public const CHAMPS_FICHE = [
         'type_materiel', 'marque', 'modele', 'numero_serie', 'reference_constructeur',
-        'condition_stock', 'date_acquisition', 'date_fin_garantie', 'commentaire',
+        'condition_stock', 'date_acquisition', 'date_fin_garantie', 'commentaire', 'image_url',
     ];
 
     /**
      * Modifie la fiche et enregistre l'ancienne et la nouvelle valeur de chaque champ changé
-     * (cahier des charges §11). Renvoie false si rien n'a changé (aucun mouvement écrit).
+     * (cahier des charges §11). $photo remplace la photo actuelle ; $supprimerPhoto la retire si
+     * aucune nouvelle photo n'est envoyée. Renvoie false si rien n'a changé (aucun mouvement écrit).
      */
-    public function modifier(Materiel $materiel, array $data, User $acteur, ?int $versionAttendue = null): bool
+    public function modifier(Materiel $materiel, array $data, User $acteur, ?int $versionAttendue = null, ?UploadedFile $photo = null, bool $supprimerPhoto = false): bool
     {
         $data = $this->harmoniserLibelles($data);
+        $donneesPhoto = $photo ? $this->photos->preparer($photo) : null;
 
-        return DB::transaction(function () use ($materiel, $data, $acteur, $versionAttendue) {
+        return DB::transaction(function () use ($materiel, $data, $acteur, $versionAttendue, $donneesPhoto, $supprimerPhoto) {
             $materiel = $this->verrouiller($materiel, $versionAttendue);
 
             $changements = [];
@@ -145,11 +156,22 @@ class MaterielService
                 }
             }
 
+            $nouvellesValeurs = array_map(fn (array $valeurs) => $valeurs[1], $changements);
+
+            $anciennePhoto = Photo::where('materiel_id', $materiel->id)->value('nom_origine');
+            if ($donneesPhoto || ($supprimerPhoto && $anciennePhoto !== null)) {
+                Photo::where('materiel_id', $materiel->id)->delete();
+                if ($donneesPhoto) {
+                    $materiel->photo()->create($donneesPhoto);
+                }
+                // L'historique garde les noms de fichiers, pas l'ancienne image.
+                $changements['photo'] = [$anciennePhoto, $donneesPhoto['nom_origine'] ?? null];
+            }
+
             if (! $changements) {
                 return false;
             }
 
-            $nouvellesValeurs = array_map(fn (array $valeurs) => $valeurs[1], $changements);
             $materiel->update([...$nouvellesValeurs, 'version' => $materiel->version + 1]);
 
             Mouvement::create([

@@ -6,7 +6,7 @@
     <div class="py-12">
         <div class="max-w-3xl mx-auto sm:px-6 lg:px-8">
             <div class="bg-white shadow-sm rounded-lg p-6">
-                <form method="POST" action="{{ route('materiels.store') }}" class="space-y-6">
+                <form method="POST" action="{{ route('materiels.store') }}" enctype="multipart/form-data" class="space-y-6">
                     @csrf
 
                     @foreach ($suggestions as $champ => $valeurs)
@@ -100,6 +100,8 @@
                         <x-input-label for="commentaire" value="Commentaire (facultatif)" />
                         <textarea id="commentaire" name="commentaire" rows="3" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">{{ old('commentaire') }}</textarea>
                     </div>
+
+                    @include('materiels.partials.champs-image', ['materiel' => null])
 
                     <div class="flex items-center gap-4">
                         <x-primary-button>{{ __('Enregistrer') }}</x-primary-button>

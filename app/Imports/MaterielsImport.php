@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\MaterielService;
 use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\ToCollection;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
 use PhpOffice\PhpSpreadsheet\Shared\Date as DateExcel;
@@ -24,7 +25,7 @@ class MaterielsImport implements ToCollection, WithHeadingRow
     ];
 
     public const COLONNES_FACULTATIVES = [
-        'numero_serie', 'reference_constructeur', 'utilisateur', 'date_acquisition', 'date_fin_garantie', 'commentaire',
+        'numero_serie', 'reference_constructeur', 'utilisateur', 'date_acquisition', 'date_fin_garantie', 'commentaire', 'image_url',
     ];
 
     public array $erreurs = [];
@@ -183,6 +184,12 @@ class MaterielsImport implements ToCollection, WithHeadingRow
             }
         }
 
+        // Mêmes règles que le formulaire (MaterielController::REGLES_IMAGE).
+        $imageUrl = $this->texte($row['image_url'] ?? null);
+        if ($imageUrl !== null && (mb_strlen($imageUrl) > 2048 || ! Str::isUrl($imageUrl, ['http', 'https']))) {
+            $erreurs[] = "{$l} le lien d'image \"".Str::limit($imageUrl, 80).'" est invalide (adresse http:// ou https://, 2048 caractères maximum).';
+        }
+
         // Cahier des charges (Algorithme.pdf §10.2 et §11) : une référence ou un numéro de série
         // déjà présent dans la base, ou en double dans le fichier, rejette l'import.
         if (isset($referencesVues[$reference])) {
@@ -225,6 +232,7 @@ class MaterielsImport implements ToCollection, WithHeadingRow
             'date_acquisition' => $dates['date_acquisition'],
             'date_fin_garantie' => $dates['date_fin_garantie'],
             'commentaire' => $this->texte($row['commentaire'] ?? null),
+            'image_url' => $imageUrl,
         ], []];
     }
 

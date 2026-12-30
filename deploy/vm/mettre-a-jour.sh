@@ -49,6 +49,14 @@ for sapi in fpm cli; do
     install -m 644 "$SOURCE/php-gestion-stock.ini" "/etc/php/$PHP_VERSION/$sapi/conf.d/99-gestion-stock.ini"
 done
 
+# Taille maximale des envois : installer.sh a copie la configuration Apache, on n'y change que cette ligne.
+CONF_APACHE=/etc/apache2/sites-available/gestion-stock.conf
+LIMITE=$(grep -oE 'LimitRequestBody [0-9]+' "$SOURCE/gestion-stock.conf")
+if [[ -f $CONF_APACHE ]] && ! grep -qw "$LIMITE" "$CONF_APACHE"; then
+    sed -i -E "s/LimitRequestBody [0-9]+/$LIMITE/" "$CONF_APACHE"
+    systemctl reload apache2
+fi
+
 etape "[5/6] Migrations de la base et caches"
 artisan migrate --force
 artisan optimize

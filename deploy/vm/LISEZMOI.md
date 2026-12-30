@@ -100,7 +100,7 @@ cd GestionStock-vm
 sudo ./mettre-a-jour.sh
 ```
 
-Le site passe en maintenance une à deux minutes. Le script sauvegarde la base, garde une copie du code actuel dans `/var/www/gestion-stock.precedent`, installe le nouveau code, applique les migrations, puis remet le site en ligne. `.env` et `storage/` (journaux, sauvegardes) ne sont jamais modifiés. Internet n'est pas nécessaire.
+Le site passe en maintenance une à deux minutes. Le script sauvegarde la base, garde une copie du code actuel dans `/var/www/gestion-stock.precedent`, installe le nouveau code, applique les migrations, puis remet le site en ligne. `.env` et `storage/` (journaux, sauvegardes) ne sont jamais modifiés. Dans la configuration d'Apache, seule la taille maximale des envois (`LimitRequestBody`) est mise à jour. Internet n'est pas nécessaire.
 
 ### Revenir à la version précédente
 
@@ -122,6 +122,8 @@ sudo -u www-data php artisan up
 ```
 
 Pour revenir à d'anciennes données (erreur de saisie, import raté…) : page **Sauvegardes**, bouton **Restaurer** sur la ligne voulue. L'état actuel est sauvegardé juste avant (ligne « Avant restauration de … »), donc on peut toujours annuler en restaurant cette ligne. Une sauvegarde téléchargée plus tôt (fichier `.sql.gz`) s'ajoute à la liste avec **Importer une sauvegarde**, puis se restaure de la même façon. Le mode d'emploi pas à pas est dans l'application : lien **Guide : trouver et importer une sauvegarde** de cette page.
+
+Les photos des matériels sont dans la base, donc dans chaque sauvegarde : compter 200 à 500 Ko par photo et par sauvegarde conservée. Surveiller l'espace avec `df -h /` ; si le disque se remplit, baisser `SAUVEGARDE_CONSERVATION_JOURS` dans `.env`, puis `sudo -u www-data php artisan optimize`.
 
 ## 4. Commandes utiles
 

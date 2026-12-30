@@ -52,8 +52,8 @@ class SauvegardeController extends Controller
     public function importer(Request $request, SauvegardeService $service): RedirectResponse
     {
         $request->validate([
-            // 20 Mo : limite d'envoi de PHP sur la VM (deploy/vm/php-gestion-stock.ini).
-            'fichier' => ['required', 'file', 'max:20480', function (string $attribut, mixed $valeur, \Closure $echec) {
+            // 100 Mo (les photos sont dans la base) : limite d'envoi de PHP sur la VM (deploy/vm/php-gestion-stock.ini).
+            'fichier' => ['required', 'file', 'max:102400', function (string $attribut, mixed $valeur, \Closure $echec) {
                 if (! str_ends_with(strtolower($valeur->getClientOriginalName()), '.sql.gz')) {
                     $echec('Le fichier doit être une sauvegarde .sql.gz.');
                 }

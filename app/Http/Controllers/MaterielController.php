@@ -4,17 +4,36 @@ namespace App\Http\Controllers;
 
 use App\Models\Emplacement;
 use App\Models\Materiel;
+use App\Models\Photo;
 use App\Models\Site;
 use App\Models\User;
 use App\Services\MaterielService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class MaterielController extends Controller
 {
+    // http et https seulement : refuse par exemple "javascript:".
+    private const REGLES_IMAGE = [
+        'image_url' => ['nullable', 'string', 'max:2048', 'url:http,https'],
+        // 8000 x 8000 : au-delà, décoder l'image dépasserait la mémoire accordée à PHP.
+        'photo' => ['nullable', 'bail', 'file', 'max:10240', 'mimetypes:image/jpeg,image/png,image/webp', 'dimensions:max_width=8000,max_height=8000'],
+    ];
+
+    private const MESSAGES_IMAGE = [
+        'image_url.url' => "Le lien de l'image doit être une adresse complète commençant par http:// ou https://.",
+        'image_url.max' => "Le lien de l'image est trop long (2048 caractères maximum).",
+        'photo.uploaded' => "La photo n'a pas pu être envoyée (10 Mo maximum).",
+        'photo.max' => 'La photo est trop lourde (10 Mo maximum).',
+        'photo.mimetypes' => 'La photo doit être une image JPEG, PNG ou WebP.',
+        'photo.dimensions' => 'La photo est illisible ou trop grande (8000 × 8000 pixels maximum).',
+    ];
+
     public function __construct(private readonly MaterielService $materiels) {}
 
     /**
@@ -70,10 +89,11 @@ class MaterielController extends Controller
             'date_acquisition' => ['nullable', 'date'],
             'date_fin_garantie' => ['nullable', 'date'],
             'commentaire' => ['nullable', 'string'],
-        ]);
+            ...self::REGLES_IMAGE,
+        ], self::MESSAGES_IMAGE);
 
         try {
-            $materiel = $this->materiels->ajouter($data, $request->user());
+            $materiel = $this->materiels->ajouter(Arr::except($data, 'photo'), $request->user(), $request->file('photo'));
         } catch (ValidationException $e) {
             return back()->withErrors($e->errors())->withInput();
         }
@@ -83,7 +103,7 @@ class MaterielController extends Controller
 
     public function show(Materiel $materiel): View
     {
-        $materiel->load(['emplacement.site', 'utilisateur', 'mouvements.ancienEmplacement.site', 'mouvements.nouvelEmplacement.site', 'mouvements.ancienUtilisateur', 'mouvements.nouvelUtilisateur', 'mouvements.utilisateurConnecte']);
+        $materiel->load(['emplacement.site', 'utilisateur', 'mouvements.ancienEmplacement.site', 'mouvements.nouvelEmplacement.site', 'mouvements.ancienUtilisateur', 'mouvements.nouvelUtilisateur', 'mouvements.utilisateurConnecte', Materiel::PHOTO_SANS_CONTENU]);
 
         return view('materiels.show', [
             'materiel' => $materiel,
@@ -92,10 +112,22 @@ class MaterielController extends Controller
         ]);
     }
 
+    /** Image de la photo enregistrée, visible par tout utilisateur connecté (comme la fiche). */
+    public function photo(Materiel $materiel): Response
+    {
+        $photo = Photo::where('materiel_id', $materiel->id)->firstOrFail();
+
+        return response($photo->contenu, 200, [
+            'Content-Type' => $photo->type_mime,
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=86400',
+        ]);
+    }
+
     public function edit(Materiel $materiel): View
     {
         return view('materiels.edit', [
-            'materiel' => $materiel,
+            'materiel' => $materiel->load(Materiel::PHOTO_SANS_CONTENU),
             'emplacements' => Emplacement::with('site')->where('actif', true)->get(),
             'conditions' => Materiel::CONDITIONS,
             'suggestions' => $this->materiels->suggestions(),
@@ -115,12 +147,15 @@ class MaterielController extends Controller
             'date_acquisition' => ['nullable', 'date'],
             'date_fin_garantie' => ['nullable', 'date'],
             'commentaire' => ['nullable', 'string'],
+            'supprimer_photo' => ['nullable', 'boolean'],
+            ...self::REGLES_IMAGE,
         ], [
+            ...self::MESSAGES_IMAGE,
             'numero_serie.unique' => 'Ce numéro de série est déjà utilisé par un autre matériel.',
         ]);
 
         try {
-            $modifie = $this->materiels->modifier($materiel, $data, $request->user(), $this->versionAttendue($request));
+            $modifie = $this->materiels->modifier($materiel, Arr::except($data, ['photo', 'supprimer_photo']), $request->user(), $this->versionAttendue($request), $request->file('photo'), $request->boolean('supprimer_photo'));
         } catch (ValidationException $e) {
             return back()->withErrors($e->errors())->withInput();
         }

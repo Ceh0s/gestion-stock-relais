@@ -421,6 +421,7 @@ class SauvegardeService
                 '--single-transaction', // copie cohérente sans bloquer l'application (InnoDB)
                 '--no-tablespaces',     // évite d'exiger le privilège PROCESS, rarement accordé en hébergement
                 '--default-character-set=utf8mb4',
+                '--hex-blob',           // photos écrites en texte : le dump ne contient aucun octet binaire
                 '--result-file='.$fichier,
                 $base['database'],
             ]);

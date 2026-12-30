@@ -39,6 +39,10 @@
                 <div class="sm:col-span-2"><span class="text-gray-500">Commentaire :</span> {{ $materiel->commentaire ?? '—' }}</div>
             </div>
 
+            @if ($materiel->photo || $materiel->image_url)
+                @include('materiels.partials.image')
+            @endif
+
             @if (Auth::user()->peutGerer() || in_array(Auth::user()->role, ['technicien']))
                 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                     @if (Auth::user()->peutGerer() || Auth::user()->role === 'technicien')
@@ -172,7 +176,7 @@
                                     @endif
                                 </td>
                                 <td class="py-2 pr-4">{{ $mouvement->utilisateurConnecte?->nomComplet() ?? '—' }}</td>
-                                <td class="py-2 pr-4">
+                                <td class="py-2 pr-4 break-words max-w-xs">
                                     @foreach ($mouvement->modifications ?? [] as $champ => [$ancienne, $nouvelle])
                                         <div>
                                             <span class="text-gray-500">{{ \App\Models\Mouvement::LIBELLES_CHAMPS[$champ] ?? $champ }} :</span>

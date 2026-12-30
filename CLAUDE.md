@@ -48,6 +48,7 @@ Demo accounts (password `password` for all): `admin@gestion-stock.local` (admini
 
 **Domain model** (see migrations in `database/migrations/` for exact columns):
 - `mouvements` is an append-only audit log (no `updated_at`, never deleted) recording every emplacement/statut/utilisateur transition plus who performed it (`user_id`) and why (`motif`, `commentaire`).
+- `photos` holds at most one uploaded photo per `Materiel`, resized by `PhotoService` and stored as a blob so the database backups include it; never eager-load `contenu` (use `Materiel::PHOTO_SANS_CONTENU`). `materiels.image_url` is a separate optional http(s) link.
 - `imports` logs each Excel/CSV import attempt. Import is **all-or-nothing**: `app/Imports/MaterielsImport.php` validates every row first (duplicate reference/numero_serie, unknown site/emplacement, invalid enum values) and only persists via a single transaction if zero errors were collected — never do a partial/row-by-row import.
 - `users` doubles as both login accounts and the directory of staff that equipment can be assigned to; `role` (`administrateur`, `gestionnaire_stock`, `technicien`, `consultation`, `auditeur`) drives both UI visibility (`User::peutGerer()`, `User::estAdministrateur()`) and route access.
 
@@ -61,6 +62,6 @@ Demo accounts (password `password` for all): `admin@gestion-stock.local` (admini
 
 ## Deployment
 
-**Production target: an Ubuntu Server VM (Hyper-V test VM, then the company's Dell R450), LAN-only and strictly offline**, Apache + PHP-FPM + MariaDB. The app must keep working on both PHP 8.4 (dev Docker image, Ubuntu 22.04/24.04) and PHP 8.5 (Ubuntu 26.04). Nothing in the app may load resources from the Internet at runtime (no CDN fonts/scripts — bundle them through Vite). The `.bat` files of the Windows test pack must stay ASCII (no accents) with CRLF line endings.
+**Production target: an Ubuntu Server VM (Hyper-V test VM, then the company's Dell R450), LAN-only and strictly offline**, Apache + PHP-FPM + MariaDB. The app must keep working on both PHP 8.4 (dev Docker image, Ubuntu 22.04/24.04) and PHP 8.5 (Ubuntu 26.04). Nothing in the app may load resources from the Internet at runtime (no CDN fonts/scripts — bundle them through Vite). Only exception: a user-entered `image_url`, loaded by the browser on click. The `.bat` files of the Windows test pack must stay ASCII (no accents) with CRLF line endings.
 
 For anything about building archives, installing, updating, uninstalling or the Windows pack, use the `deploiement` skill (`.claude/skills/deploiement/SKILL.md`).

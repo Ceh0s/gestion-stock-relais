@@ -44,6 +44,8 @@ class Mouvement extends Model
         'date_acquisition' => "Date d'acquisition",
         'date_fin_garantie' => 'Fin de garantie',
         'commentaire' => 'Commentaire',
+        'image_url' => "Lien de l'image",
+        'photo' => 'Photo',
     ];
 
     /**

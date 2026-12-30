@@ -6,7 +6,7 @@
     <div class="py-12">
         <div class="max-w-3xl mx-auto sm:px-6 lg:px-8">
             <div class="bg-white shadow-sm rounded-lg p-6">
-                <form method="POST" action="{{ route('materiels.update', $materiel) }}" class="space-y-6">
+                <form method="POST" action="{{ route('materiels.update', $materiel) }}" enctype="multipart/form-data" class="space-y-6">
                     @csrf
                     @method('put')
                     <input type="hidden" name="version" value="{{ $materiel->version }}">
@@ -72,6 +72,8 @@
                         <x-input-label for="commentaire" value="Commentaire" />
                         <textarea id="commentaire" name="commentaire" rows="3" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm">{{ old('commentaire', $materiel->commentaire) }}</textarea>
                     </div>
+
+                    @include('materiels.partials.champs-image', ['materiel' => $materiel])
 
                     <p class="text-sm text-gray-500">Pour changer l'emplacement, le statut ou l'utilisateur affecté, utilisez les actions dédiées (déplacer / attribuer / retour en stock) depuis la fiche du matériel.</p>
 

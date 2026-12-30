@@ -43,6 +43,7 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::get('/materiels/{materiel}', [MaterielController::class, 'show'])->name('materiels.show');
+    Route::get('/materiels/{materiel}/photo', [MaterielController::class, 'photo'])->name('materiels.photo');
 
     Route::middleware('role:administrateur,gestionnaire_stock')->group(function () {
         Route::get('/materiels/{materiel}/modifier', [MaterielController::class, 'edit'])->name('materiels.edit');
